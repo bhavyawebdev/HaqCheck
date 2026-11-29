@@ -149,26 +149,32 @@ export default function App() {
             <a href="/services" aria-current={path === '/services' || path === '/guidance' ? 'page' : undefined}>Services</a>
             <a href="/#how-it-works">How it works</a>
           </nav>
-          <a className="button primary header-cta" href="/assistant">
-            <Mic size={17} />Ask HaqCheck
-          </a>
-          <button
-            className="menu-button"
-            aria-label={menu ? 'Close menu' : 'Open menu'}
-            aria-expanded={menu}
-            aria-controls="mobile-nav"
-            onClick={() => setMenu(!menu)}
-          >
-            {menu ? <X /> : <Menu />}
-          </button>
+          <div className="header-actions">
+            <a className="button primary header-cta" href="/assistant">
+              <Mic size={17} />Ask HaqCheck
+            </a>
+            <button
+              className="menu-button"
+              aria-label={menu ? 'Close menu' : 'Open menu'}
+              aria-expanded={menu}
+              aria-controls="mobile-nav"
+              onClick={() => setMenu(!menu)}
+            >
+              {menu ? <X size={24} /> : <Menu size={24} />}
+            </button>
+          </div>
         </div>
 
         {menu && (
-          <nav id="mobile-nav" className="wrap mobile-nav" aria-label="Mobile navigation">
-            <a href="/" onClick={() => setMenu(false)}>Home</a>
-            <a href="/services" onClick={() => setMenu(false)}>Services</a>
-            <a href="/#how-it-works" onClick={() => setMenu(false)}>How it works</a>
-            <a href="/assistant" onClick={() => setMenu(false)}>Ask HaqCheck</a>
+          <nav id="mobile-nav" className="mobile-nav-drawer" aria-label="Mobile navigation">
+            <div className="wrap mobile-nav-content">
+              <a href="/" className={path === '/' ? 'active' : ''} onClick={() => setMenu(false)}>Home</a>
+              <a href="/services" className={path === '/services' || path === '/guidance' ? 'active' : ''} onClick={() => setMenu(false)}>Services</a>
+              <a href="/#how-it-works" onClick={() => setMenu(false)}>How it works</a>
+              <a href="/assistant" className={'mobile-nav-cta ' + (path === '/assistant' ? 'active' : '')} onClick={() => setMenu(false)}>
+                <Mic size={17} /> Ask HaqCheck
+              </a>
+            </div>
           </nav>
         )}
       </header>

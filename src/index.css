@@ -51,10 +51,51 @@
 .lang-pill:hover{color:var(--ink);background:rgba(255,255,255,0.6)}
 .lang-pill.active{background:var(--green);color:white;box-shadow:0 2px 6px rgba(24,77,59,0.25)}
 @keyframes entrance{from{opacity:.4;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}.hero-copy{animation:entrance .6s ease-out}.hero-preview{animation:entrance .8s ease-out}
+
+.header-actions{display:flex;align-items:center;gap:12px}
+.mobile-nav-drawer{position:fixed;top:var(--nav);left:0;right:0;bottom:0;background:rgba(250,251,248,0.98);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);z-index:50;display:flex;flex-direction:column;border-top:1px solid var(--line);animation:drawerFade .2s ease-out;overflow-y:auto;padding-bottom:env(safe-area-inset-bottom, 24px)}
+@keyframes drawerFade{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+.mobile-nav-content{display:flex;flex-direction:column;gap:8px;padding:24px 0 36px;width:100%}
+.mobile-nav-content a{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-radius:10px;font-size:18px;font-weight:500;color:var(--ink);background:#f2f6ee;border:1px solid #dce6d5;transition:all .15s}
+.mobile-nav-content a:hover,.mobile-nav-content a.active{background:var(--sage);color:var(--green);border-color:#bcd0b4}
+.mobile-nav-content a.mobile-nav-cta{background:var(--green);color:white;border-color:transparent;margin-top:8px;justify-content:center;gap:10px}
+
 @media(min-width:1500px){.hero{min-height:760px}}
 @media(max-width:1100px){.wrap{width:calc(100% - 64px)}.hero{gap:36px}.hero h1{font-size:58px}.hero .actions{flex-direction:column;align-items:start}.hero-preview{padding:24px}.preview-header .tag{display:none}.desktop-nav{gap:24px;margin-right:0}.header-row{gap:24px}.service-grid{grid-template-columns:repeat(2,1fr)}.guide-grid,.assistant-grid{grid-template-columns:minmax(0,1fr) 290px}.panel,.portal{padding:24px}}
 @media(max-width:800px){:root{--nav:72px}.wrap{width:calc(100% - 48px)}.desktop-nav{display:none}.header-cta{margin-left:auto}.menu-button{display:grid}.header-row{gap:16px}.hero{grid-template-columns:1fr;padding-block:48px 64px;min-height:auto;gap:40px}.hero .actions{flex-direction:row}.hero-preview{max-width:600px;width:100%;padding:30px}.hero h1{font-size:64px}.hero-copy{max-width:600px}.home-services,.how{padding:64px 0}.section-heading{flex-direction:column;align-items:start;gap:24px}.section-heading>p{max-width:500px}.teasers{gap:16px}.teaser{padding:22px}.teaser h3{font-size:21px;min-height:80px}.steps{gap:24px}.steps h3{font-size:21px}.how h2{font-size:44px}.guide-grid,.assistant-grid{grid-template-columns:1fr}.footer-top nav{flex-wrap:wrap;justify-content:end;gap:16px}.guide-title{align-items:start}.guide-title h1,.guide-title .page-title h2{font-size:40px}.guide-title>.button{margin-bottom:28px}.inline-guide{scroll-margin-top:330px}}
 @media(max-width:540px){.wrap{width:calc(100% - 40px)}.brand{font-size:24px;gap:8px}.brand-icon{width:31px;height:35px}.header-cta{display:none}.hero h1{font-size:52px}.hero-copy>.eyebrow{font-size:12px}.lead{font-size:16px;margin:24px 0}.hero .actions{display:grid;grid-template-columns:1fr}.language-note{font-size:11px;gap:7px}.hero-preview{padding:22px}.preview-header{margin-bottom:30px}.hero-preview h2{font-size:26px}.preview-checks{padding:0 12px}.preview-checks>div{font-size:13px;gap:8px}.preview-checks small{display:none}.hero-preview>.preview-note{font-size:11px}.section-heading h2{font-size:37px}.section-heading>p{font-size:16px}.teasers,.steps{grid-template-columns:1fr}.teaser{padding:26px}.teaser h3{font-size:25px;min-height:0}.teaser>svg{margin-bottom:24px}.how h2{font-size:37px}.steps{gap:40px;margin-top:40px}.steps h3{font-size:23px}.footer-top{flex-direction:column;padding-block:36px 28px}.footer-top nav{justify-content:start;font-size:13px;gap:20px}.footer-bottom{flex-direction:column;font-size:11px;gap:8px}.page{padding-block:24px 48px}.breadcrumbs{font-size:12px;margin-bottom:28px}.page-title h1{font-size:40px}.page-title p{font-size:16px}.page-title .eyebrow{font-size:13px}.directory-tools{gap:16px}.filters{gap:3px}.filters button{font-size:12px;padding:10px}.service-grid{grid-template-columns:1fr;gap:16px}.service-card{padding:24px}.service-card h2{min-height:0;font-size:25px}.help-band{flex-direction:column;align-items:stretch;padding:24px}.help-band>div{align-items:start;gap:14px}.help-band h2{font-size:23px}.guide-title{display:block}.guide-title h1,.guide-title .page-title h2{font-size:38px}.panel{padding:22px}.panel h2{font-size:23px}.panel-title .icon-tile{display:none}.document-row{gap:12px}.process li{gap:14px}.assistant-interaction-hub{padding-bottom:6px}.center-mic-section{padding:18px 12px 14px}.console-mic{width:60px;height:60px}.console-mic svg{width:26px;height:26px}.center-status-info h3{font-size:15px}.center-status-info p{font-size:12px}.conversation-header{padding:10px 14px;flex-direction:column;align-items:stretch;gap:8px}.conversation-header .lang-header-title{justify-content:center}.lang-pills{justify-content:center}.lang-pill{padding:5px 10px;font-size:12px}.messages{padding:16px;height:320px}.welcome h2{font-size:23px}.welcome p,.suggestions button{font-size:13px}.composer{padding:10px 14px 14px}.composer form{gap:8px;padding:4px 6px}.composer input{font-size:13.5px;padding:6px 10px}.composer form button{width:34px;height:34px}.message p{font-size:13.5px}.message{padding:14px 16px;max-width:100%}.inline-guide{scroll-margin-top:310px}}
+
+@media(max-width:380px){
+  :root{--nav:64px}
+  .wrap{width:calc(100% - 24px)}
+  .brand{font-size:21px;gap:6px}
+  .brand-icon{width:28px;height:32px}
+  .hero h1{font-size:38px}
+  .lead{font-size:14.5px;margin:18px 0}
+  .hero-preview{padding:16px;border-radius:14px}
+  .hero-preview h2{font-size:22px}
+  .preview-checks>div{min-height:54px;font-size:12px}
+  .section-heading h2{font-size:30px}
+  .section-heading>p{font-size:14px}
+  .how h2{font-size:30px}
+  .teaser{padding:18px}
+  .teaser h3{font-size:20px}
+  .service-card{padding:18px}
+  .service-card h2{font-size:21px}
+  .panel{padding:16px}
+  .guide-title h1,.guide-title .page-title h2{font-size:28px}
+  .console-mic{width:54px;height:54px}
+  .console-mic svg{width:22px;height:22px}
+  .center-status-info h3{font-size:14px}
+  .center-status-info p{font-size:11.5px}
+  .lang-pill{padding:4px 8px;font-size:11px}
+  .composer form{padding:4px 6px}
+  .composer input{font-size:13px;padding:6px 8px}
+  .composer form button{width:32px;height:32px}
+  .help-band{padding:18px}
+  .help-band h2{font-size:20px}
+}
+
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{animation:none!important;transition:none!important}}
 @media print{.header,footer,.breadcrumbs,.print-button,.voice-stage,.assistant-grid,.assistant>.guide-title{display:none!important}.wrap{width:100%}.page{padding:0}.guide-grid{display:block}.panel,.portal{break-inside:avoid}.button{background:white;color:#111}.guide-title h1{font-size:32px}.inline-guide{margin:0;border:0;padding:0}}
 
