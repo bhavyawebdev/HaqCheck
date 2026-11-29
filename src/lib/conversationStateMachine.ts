@@ -1,5 +1,5 @@
 import type { ServiceItem } from '../types.ts';
-import { buildLocalizedAnswer, type SupportedLanguage } from './multilingualAssistant.ts';
+import { buildLocalizedAnswer, LOCALIZED_SERVICES, type SupportedLanguage } from './multilingualAssistant.ts';
 import { SERVICES } from '../data/servicesData.ts';
 
 export type DocumentStatus = 'available' | 'missing' | 'unconfirmed' | 'conditional';
@@ -108,11 +108,40 @@ export function detectAffirmative(text: string): boolean {
 
 export function detectSupportedServiceRequest(text: string): string | null {
   const lower = text.toLowerCase();
-  if (/(aadhaar|aadhar|आधार|આધાર|uidai)/i.test(lower)) return 'aadhaar-address-update';
-  if (/(birth|janam|janm|जन्म|જન્મ|discharge|ડિસ્ચાર્જ|દાખલો)/i.test(lower) && !/(creamy|caste|obc|जाति|જાતિ|ક્રીમી|ક્રિમી)/i.test(lower)) return 'birth-certificate';
-  if (/(creamy|caste|जाति|જાતિ|ncl|obc|ओबीसी|ઓબીસી|non-creamy|ક્રિમીલેયર|ક્રીમીલેયર|ક્રીમી|દાખલો)/i.test(lower)) return 'non-creamy-layer';
-  if (/(ration|rashan|राशन|રેશન|food grain|nfsa|અનાજ|સભ્ય)/i.test(lower)) return 'ration-card-update';
-  if (/(electricity|power bill|bijli|light bill|बिजली|વીજળી|meter|ugvcl|dgvcl|લાઈટ|લાઇટ)/i.test(lower)) return 'electricity-bill-assistance';
+
+  // 1. Aadhaar
+  if (/(aadhaar|aadhar|आधार|આધાર|uidai|યૂઆઇડી|યુઆઇડી|यूआईडी)/i.test(lower)) {
+    return 'aadhaar-address-update';
+  }
+
+  // 2. Birth Certificate (English, Gujarati, Hindi, Hinglish, Gujlish)
+  // Matches: birth, janam, janm, discharge, hospital slip
+  // Devanagari: जन्म, जनम, बर्थ, सर्टिफिकेट, प्रमाणपत्र, प्रमाण पत्र
+  // Gujarati: જન્મ, જનમ, બર્થ, સર્ટિફિકેટ, સર્ટીફીકેટ, પ્રમાણપત્ર, દાખલો, ડિસ્ચાર્જ
+  if (
+    /(birth|janam|janm|discharge|ડિસ્ચાર્જ|जन्म|જનમ|જન્મ|બર્થ|बर्थ)/i.test(lower) ||
+    (/(સર્ટિફિકેટ|સર્ટીફીકેટ|દાખલો|सर्टिफिकेट|प्रमाण पत्र|प्रमाणपत्र)/i.test(lower) &&
+     !/(creamy|caste|obc|जाति|જાતિ|ક્રીમી|ક્રિમી|नॉन)/i.test(lower) &&
+     !/(aadhaar|aadhar|आधार|આધાર)/i.test(lower))
+  ) {
+    return 'birth-certificate';
+  }
+
+  // 3. Non-Creamy Layer / Caste Certificate
+  if (/(creamy|caste|जाति|જાતિ|ncl|obc|ओबीसी|ઓબીસી|non-creamy|non creamy|ક્રિમીલેયર|ક્રીમીલેયર|ક્રિમિલેયર|ક્રીમિલેયર|ક્રિમી|ક્રીમી|नॉन क्रीमी|नॉनक्रीमी|क्रीमीलेयर|क्रीमी लेयर)/i.test(lower)) {
+    return 'non-creamy-layer';
+  }
+
+  // 4. Ration Card
+  if (/(ration|rashan|राशन|રેશન|રાશન|food grain|nfsa|અનાજ|સભ્ય|રાશનકાર્ડ|રેશનકાર્ડ|राशन कार्ड|राशनकार्ड)/i.test(lower)) {
+    return 'ration-card-update';
+  }
+
+  // 5. Electricity Bill
+  if (/(electricity|power bill|bijli|light bill|बिजली|વીજળી|meter|મીટર|मीटर|ugvcl|dgvcl|લાઈટ બિલ|લાઇટ બિલ|લાઇટબિલ|લાઈટબિલ|बिजली बिल|बिजली का बिल|વીજળીનું બિલ)/i.test(lower)) {
+    return 'electricity-bill-assistance';
+  }
+
   return null;
 }
 
@@ -154,12 +183,14 @@ export function processConversationTurn(
   let activeState = currentState;
   let switchPrefix = '';
 
-  const hasSwitchQuestionAction = /\b(how to|how do|update|apply|change|process|steps|procedure|correction|transfer|want to|need to|tell me|know about|guide|switch|instead|kaise|kare|karein|banaye|badle|batao|दूसरा|બદલવું|કરવું|કેવી રીતે|બીજું|વિશે|બારે में)\b/i.test(text);
+  const hasSwitchQuestionAction = /\b(how to|how do|update|apply|change|process|steps|procedure|correction|transfer|want to|need to|tell me|know about|guide|switch|instead|kaise|kare|karein|banaye|badle|batao|दूसरा|બદલવું|કરવું|કેવી રીતે|બીજું|વિશે|બારે में)\b/i.test(text) ||
+    /(અપડેટ|સુધારો|કઢાવવું|બનાવવું|કાઢવું|જોઈએ|બદલવું|કરવું|કેવી રીતે|વિશે|કેમ|કઈ રીતે|દાખલો|સર્ટિફિકેટ)/i.test(text) ||
+    /(अपडेट|सुधार|बनवाना|बनाना|बदलना|कैसे|करना|चाहिए|के बारे में|बारे में|प्रक्रिया|सर्टिफिकेट)/i.test(text);
 
   const isAnsweringAddressProof = currentState.serviceId.includes('aadhaar') &&
     currentState.stage === 'asking-own-proof' &&
-    detectAffirmative(text) &&
-    !/\b(how|kaise|apply|transfer|કેવી રીતે)\b/i.test(text);
+    (detectAffirmative(text) || detectNegative(text)) &&
+    !/\b(how|kaise|apply|transfer|કેવી રીતે|birth|બર્થ|बर्थ|जन्म|જન્મ|ration|राशन|રેશન)\b/i.test(text);
 
   const isSwitchIntent =
     (currentState.stage === 'initial' ||
@@ -172,13 +203,13 @@ export function processConversationTurn(
   if (detectedServiceId && detectedServiceId !== currentState.serviceId && isSwitchIntent) {
     activeState = createInitialConversationState(detectedServiceId, normalizedLang);
     const switchedService = (SERVICES || []).find(s => s.id === detectedServiceId);
-    const title = switchedService?.title || detectedServiceId;
+    const localizedTitle = LOCALIZED_SERVICES[normalizedLang]?.[detectedServiceId]?.title || switchedService?.title || detectedServiceId;
     if (normalizedLang === 'Hindi') {
-      switchPrefix = `${title} सेवा पर स्विच किया गया। `;
+      switchPrefix = `${localizedTitle} सेवा पर स्विच किया गया। `;
     } else if (normalizedLang === 'Gujarati') {
-      switchPrefix = `${title} સેવા પર સ્વિચ કર્યું. `;
+      switchPrefix = `${localizedTitle} સેવા પર સ્વિચ કર્યું. `;
     } else {
-      switchPrefix = `Switched to ${title}. `;
+      switchPrefix = `Switched to ${switchedService?.title || detectedServiceId}. `;
     }
   }
 

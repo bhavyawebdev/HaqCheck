@@ -247,6 +247,30 @@ test('Service switching recognizes another supported service mid-conversation an
   assert.equal(switchResult.nextState.serviceId, 'aadhaar-address-update', 'Must switch service to Aadhaar when citizen asks how to update Aadhaar card from birth certificate section');
   assert.match(switchResult.replyText, /Switched to.*Aadhaar/i);
   assert.match(switchResult.replyText, /Document-based proof|Address Update/i);
+
+  // Cross-service switch in Gujarati: While in Aadhaar card section, citizen asks about birth certificate
+  let aadhaarStateGuj = {
+    ...createInitialConversationState('aadhaar-address-update', 'Gujarati'),
+    stage: 'asking-own-proof'
+  };
+  let gujSwitch1 = processConversationTurn(aadhaarStateGuj, 'બર્થ સર્ટિફિકેટ કેવી રીતે અપડેટ કરવું?', mockAadhaarService, 'Gujarati');
+  assert.equal(gujSwitch1.nextState.serviceId, 'birth-certificate', 'Must switch to birth-certificate when spoken in Gujarati with birth certificate terms');
+  assert.match(gujSwitch1.replyText, /જન્મ પ્રમાણપત્ર સેવા પર સ્વિચ કર્યું/);
+
+  let gujSwitch2 = processConversationTurn(aadhaarStateGuj, 'જન્મ દાખલો', mockAadhaarService, 'Gujarati');
+  assert.equal(gujSwitch2.nextState.serviceId, 'birth-certificate');
+
+  // Cross-service switch in Hindi: While in Aadhaar card section, citizen asks about birth certificate
+  let aadhaarStateHin = {
+    ...createInitialConversationState('aadhaar-address-update', 'Hindi'),
+    stage: 'asking-own-proof'
+  };
+  let hinSwitch1 = processConversationTurn(aadhaarStateHin, 'बर्थ सर्टिफिकेट कैसे अपडेट करें?', mockAadhaarService, 'Hindi');
+  assert.equal(hinSwitch1.nextState.serviceId, 'birth-certificate', 'Must switch to birth-certificate when spoken in Hindi with birth certificate terms');
+  assert.match(hinSwitch1.replyText, /जन्म प्रमाण पत्र सेवा पर स्विच किया गया/);
+
+  let hinSwitch2 = processConversationTurn(aadhaarStateHin, 'जन्म प्रमाण पत्र', mockAadhaarService, 'Hindi');
+  assert.equal(hinSwitch2.nextState.serviceId, 'birth-certificate');
 });
 
 test('Missing document guidance for Birth Certificate when citizen lacks hospital discharge slip', () => {
