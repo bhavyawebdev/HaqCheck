@@ -63,7 +63,51 @@ test('Affirmative and negative detection works across English, Hindi, and Gujara
   assert.equal(detectNegative('nathi bhai'), true);
 });
 
-test('Aadhaar Journey A: Citizen with own proof and mobile OTP completes online myAadhaar flow', () => {
+test('Unclear responses are NEVER interpreted as negative; assistant asks clarification and preserves stage', () => {
+  // 1. Stage: asking-own-proof
+  let state = {
+    ...createInitialConversationState('aadhaar-address-update', 'English'),
+    stage: 'asking-own-proof'
+  };
+  let result = processConversationTurn(state, 'what do you mean?', mockAadhaarService, 'English');
+  assert.equal(result.nextState.stage, 'asking-own-proof', 'Must preserve stage asking-own-proof on unclear response');
+  assert.equal(result.isClarification, true);
+  assert.match(result.replyText, /clarify with yes or no/i);
+
+  // 2. Stage: asking-mobile-link
+  state = {
+    ...state,
+    stage: 'asking-mobile-link',
+    circumstances: { hasOwnProof: true }
+  };
+  result = processConversationTurn(state, 'I need to check my phone first', mockAadhaarService, 'English');
+  assert.equal(result.nextState.stage, 'asking-mobile-link', 'Must preserve stage asking-mobile-link on unclear response');
+  assert.equal(result.isClarification, true);
+  assert.match(result.replyText, /clarify with yes or no/i);
+
+  // 3. Stage: asking-head-consent
+  state = {
+    ...state,
+    stage: 'asking-head-consent',
+    circumstances: { hasOwnProof: false }
+  };
+  result = processConversationTurn(state, 'let me ask them tonight', mockAadhaarService, 'English');
+  assert.equal(result.nextState.stage, 'asking-head-consent', 'Must preserve stage asking-head-consent on unclear response');
+  assert.equal(result.isClarification, true);
+  assert.match(result.replyText, /clarify with yes or no/i);
+
+  // 4. Standard service turn
+  state = {
+    ...createInitialConversationState('ration-card-update', 'English'),
+    stage: 'asking-own-proof'
+  };
+  result = processConversationTurn(state, 'maybe later', mockRationService, 'English');
+  assert.equal(result.nextState.stage, 'asking-own-proof', 'Must preserve stage for standard service turn on unclear response');
+  assert.equal(result.isClarification, true);
+  assert.match(result.replyText, /clarify with yes or no/i);
+});
+
+test('Aadhaar Journey A: Citizen with own proof and mobile OTP completes online myAadhaar flow without 5-minute or guarantee claims', () => {
   let state = createInitialConversationState('aadhaar-address-update', 'English');
   assert.equal(state.stage, 'initial');
 
@@ -87,6 +131,10 @@ test('Aadhaar Journey A: Citizen with own proof and mobile OTP completes online 
   assert.ok(result.nextState.personalizedDocuments.length > 0);
   assert.match(result.replyText, /myAadhaar/i);
   assert.match(result.replyText, /50/);
+
+  // Verify NO 5-minute claim and presence of conditional verification guidance
+  assert.doesNotMatch(result.replyText, /5\s*min/i);
+  assert.match(result.replyText, /subject to UIDAI/i);
 
   // Verify documents tagged properly
   const primaryDoc = result.nextState.personalizedDocuments.find(d => d.id === 'address-proof');
@@ -114,6 +162,7 @@ test('Aadhaar Journey B (HoF): Citizen without own proof uses Head of Family con
   assert.equal(result.nextState.stage, 'completed');
   assert.ok(result.nextState.personalizedDocuments.length > 0);
   assert.match(result.replyText, /Head of Family/i);
+  assert.match(result.replyText, /सत्यापन के अधीन/);
 
   // Checklist includes Proof of Relationship (PoR)
   const porDoc = result.nextState.personalizedDocuments.find(d => d.id === 'relationship-doc');
@@ -159,13 +208,13 @@ test('Unsupported query handling recognizes out-of-scope requests and explains s
   assert.equal(result.isClarification, true);
 });
 
-test('Service switching recognizes another supported service mid-conversation', () => {
+test('Service switching recognizes another supported service mid-conversation and prompts for new service', () => {
   let state = createInitialConversationState('aadhaar-address-update', 'English');
   assert.equal(detectSupportedServiceRequest('Can you tell me about the Ration card?'), 'ration-card-update');
 
-  let result = processConversationTurn(state, 'Actually, I want to know about ration card', mockRationService, 'English');
+  let result = processConversationTurn(state, 'Actually, I want to know about ration card', mockAadhaarService, 'English');
   assert.equal(result.nextState.serviceId, 'ration-card-update');
-  assert.match(result.replyText, /Ration/i);
+  assert.match(result.replyText, /Switched to.*Ration/i);
 });
 
 test('Start over resets conversation state cleanly', () => {

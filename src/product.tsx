@@ -76,8 +76,8 @@ export function Home() {
               </div>
             ))}
           </div>
-          <a className="button primary full" href={guideUrl(SERVICES[0])}><FileCheck2 size={18} />Open the service guide</a>
-          <p className="preview-note"><ShieldCheck size={15} />No identity documents to upload here</p>
+          <a className="button primary full" href={'/assistant?service=' + SERVICES[0].id}><Mic size={18} />Start voice guidance</a>
+          <p className="preview-note"><ShieldCheck size={15} />No identity documents to upload here • <a href={guideUrl(SERVICES[0])} style={{ color: 'inherit', textDecoration: 'underline' }}>General reference guide</a></p>
         </div>
       </section>
 
@@ -94,11 +94,11 @@ export function Home() {
             {[SERVICES[0], SERVICES[2], SERVICES[3]].map(s => {
               const Icon = icons[s.iconType];
               return (
-                <a className="teaser" key={s.id} href={guideUrl(s)}>
+                <a className="teaser" key={s.id} href={'/assistant?service=' + s.id}>
                   <Icon size={28} />
                   <span className="eyebrow">{categories[s.iconType]}</span>
                   <h3>{s.title}</h3>
-                  <span className="text-link">View service guide</span>
+                  <span className="text-link">Start voice guidance</span>
                 </a>
               );
             })}
@@ -279,15 +279,18 @@ export function Guide({ service, embedded = false }: { service: ServiceItem; emb
             <div className="panel-title">
               <span className="icon-tile"><FileCheck2 size={24} /></span>
               <div>
+                <span className="tag" style={{ marginBottom: '6px', display: 'inline-block' }}>
+                  {personalizedState?.docs ? 'Personalised Guidance (From Voice)' : 'Official General Reference'}
+                </span>
                 <h2>
                   {personalizedState?.docs
                     ? 'Personalised document checklist'
-                    : 'Get your documents ready'}
+                    : 'Official reference checklist'}
                 </h2>
                 <p>
                   {personalizedState?.docs
-                    ? 'Tailored based on your voice conversation. Check off verified documents.'
-                    : 'Tick off what you have. Progress stays in this tab.'}
+                    ? 'Tailored based on your voice conversation with HaqCheck. Check off verified documents.'
+                    : 'Standard requirements from designated government authorities. Speak with the assistant to generate a personalised checklist.'}
                 </p>
               </div>
             </div>
@@ -688,20 +691,23 @@ export function Assistant({ service }: { service: ServiceItem }) {
   const handleSelectService = (id: string) => {
     const s = SERVICES.find(item => item.id === id);
     if (s) {
+      stop();
       setActive(s);
-      setConversationState(createInitialConversationState(s.id, language));
       setShowGuide(false);
       const url = new URL(window.location.href);
       url.searchParams.set('service', s.id);
       window.history.replaceState(null, '', url.toString());
 
-      // Speak service switch confirmation aloud
+      const initialTurn = processConversationTurn(createInitialConversationState(s.id, language), '', s, language);
+      setConversationState(initialTurn.nextState);
+
+      // Speak service switch confirmation and opening question aloud
       const switchMsg =
         language === 'Hindi'
-          ? `${LOCALIZED_SERVICES.Hindi[s.id]?.title || s.title} चुना गया।`
+          ? `${LOCALIZED_SERVICES.Hindi[s.id]?.title || s.title} चुना गया। ${initialTurn.replyText}`
           : language === 'Gujarati'
-          ? `${LOCALIZED_SERVICES.Gujarati[s.id]?.title || s.title} પસંદ કર્યું.`
-          : `Switched to ${s.title}.`;
+          ? `${LOCALIZED_SERVICES.Gujarati[s.id]?.title || s.title} પસંદ કર્યું. ${initialTurn.replyText}`
+          : `Switched to ${s.title}. ${initialTurn.replyText}`;
 
       setMessages(m => [...m, { role: 'assistant', text: switchMsg, lang: LANGUAGE_CODES[language] }]);
       read(switchMsg, LANGUAGE_CODES[language]);

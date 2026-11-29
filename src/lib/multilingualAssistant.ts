@@ -20,17 +20,17 @@ export const LOCALIZED_SERVICES: Record<SupportedLanguage, Record<string, Locali
   Hindi: {
     'aadhaar-address-update': {
       title: 'आधार पता अपडेट',
-      fees: 'यूआईडीएआई पोर्टल पर ₹50 ऑनलाइन अपडेट शुल्क।',
+      fees: 'आधिकारिक यूआईडीएआई शुल्क: myAadhaar पोर्टल पर ₹50 ऑनलाइन; आधार सेवा केंद्र पर ₹50 (गैर-वापसी योग्य)।',
       documents: [
-        { name: 'बिजली का बिल', details: '3 महीने से पुराना नहीं, नागरिक के नाम पर।' },
-        { name: '12-अंकों का आधार नंबर', details: 'ओटीपी सत्यापन के लिए मोबाइल से लिंक होना आवश्यक है।' },
-        { name: 'मान्य पता प्रमाण पत्र', details: 'उपयोगिता बिल न होने पर वैकल्पिक मान्य दस्तावेज़।' }
+        { name: 'मान्य पता प्रमाण', details: 'बिजली, पानी, गैस बिल (3 महीने से पुराना नहीं, आवेदक के नाम पर), बैंक पासबुक (फोटो और मुहर सहित) या पंजीकृत किराया अनुबंध।' },
+        { name: '12-अंकों का आधार नंबर और लिंक मोबाइल', details: 'ऑनलाइन ओटीपी के लिए सक्रिय मोबाइल नंबर लिंक होना अनिवार्य है (मोबाइल लिंक न होने पर सेवा केंद्र जाना होगा)।' },
+        { name: 'मुखिया सहमति (HoF) / मानक प्रमाण पत्र', details: 'स्वयं का प्रमाण न होने पर: परिवार के मुखिया का प्रमाण + संबंध प्रमाण (राशन कार्ड/मार्कशीट) और 30 दिनों में ओटीपी सहमति, अथवा राजपत्रित अधिकारी/ग्राम प्रधान द्वारा हस्ताक्षरित UIDAI मानक प्रमाण पत्र (3 महीने वैध)।' }
       ],
       steps: [
-        'आधिकारिक myAadhaar पोर्टल (myaadhaar.uidai.gov.in) पर जाएं।',
-        'पंजीकृत मोबाइल नंबर पर प्राप्त ओटीपी के माध्यम से लॉगिन करें।',
-        'स्व-सत्यापित बिजली बिल की स्कैन कॉपी (PDF/JPEG) अपलोड करें।',
-        'आवेदन स्थिति ट्रैक करने के लिए सेवा अनुरोध संख्या (SRN) सुरक्षित रखें।'
+        'आधिकारिक myAadhaar पोर्टल (myaadhaar.uidai.gov.in) पर आधार और ओटीपी से लॉगिन करें।',
+        'Address Update विकल्प चुनें — स्वयं के दस्तावेज़ या Head of Family (HoF) आधार चुनें।',
+        'स्व-सत्यापित प्रमाण पत्र (PDF/JPEG) अपलोड करें या मुखिया का विवरण दर्ज करें।',
+        '₹50 आधिकारिक शुल्क का भुगतान करें और ट्रैकिंग हेतु SRN सुरक्षित रखें (सत्यापन के अधीन)।'
       ],
       portalDescription: 'आधिकारिक पोर्टल myaadhaar.uidai.gov.in पर ऑनलाइन आवेदन करें।'
     },
@@ -98,17 +98,17 @@ export const LOCALIZED_SERVICES: Record<SupportedLanguage, Record<string, Locali
   Gujarati: {
     'aadhaar-address-update': {
       title: 'આધાર સરનામું અપડેટ',
-      fees: 'UIDAI પોર્ટલ દ્વારા ₹50 ઓનલાઈન અપડેટ ચાર્જ.',
+      fees: 'સત્તાવાર UIDAI ફી: myAadhaar પર ₹50 ઓનલાઇન; સેવા કેન્દ્ર પર ₹50 (બિન-પરતપાત્ર).',
       documents: [
-        { name: 'વીજળી બિલ', details: '3 મહિનાથી જૂનું નહીં, નાગરિકના નામે હોવું જોઈએ.' },
-        { name: '12-અંકનો આધાર નંબર', details: 'OTP ચકાસણી માટે મોબાઈલ નંબર આધાર સાથે લિંક હોવો જરૂરી છે.' },
-        { name: 'માન્ય સરનામાનો પુરાવો', details: 'વીજળી બિલ ન હોય તો માન્ય વૈકલ્પિક દસ્તાવેજ.' }
+        { name: 'માન્ય સરનામાનો પુરાવો', details: 'વીજળી, પાણી, ગેસ બિલ (3 મહિનાથી જૂનું નહીં, અરજદારના નામે), ફોટો-સિક્કા વાળી બેંક પાસબુક અથવા રજિસ્ટર્ડ ભાડા કરાર.' },
+        { name: '12-અંકનો આધાર નંબર અને લિંક મોબાઈલ', details: 'ઓનલાઇન OTP માટે મોબાઈલ લિંક હોવો જરૂરી છે (મોબાઈલ લિંક ન હોય તો કેન્દ્રની મુલાકાત જરૂરી).' },
+        { name: 'પરિવારના વડાની સંમતિ (HoF) / સ્ટાન્ડર્ડ સર્ટિફિકેટ', details: 'પોતાનો પુરાવો ન હોય તો: વડાનો પુરાવો + સંબંધનો પુરાવો (રેશનકાર્ડ/દાખલો) અને 30 દિવસમાં OTP સંમતિ, અથવા સરપંચ/ગેઝેટેડ ઓફિસર દ્વારા પ્રમાણિત UIDAI સર્ટિફિકેટ (3 મહિના માન્ય).' }
       ],
       steps: [
-        'સત્તાવાર myAadhaar પોર્ટલ (myaadhaar.uidai.gov.in) ની મુલાકાત લો.',
-        'રજિસ્ટર્ડ મોબાઈલ નંબર પર આવેલા OTP દ્વારા લોગિન કરો.',
-        'સ્વ-પ્રમાણિત વીજળી બિલનું સ્કેન (PDF/JPEG) અપલોડ કરો.',
-        'ટ્રેકિંગ માટે સર્વિસ રિક્વેસ્ટ નંબર (SRN) સાચવી રાખો.'
+        'સત્તાવાર myAadhaar પોર્ટલ (myaadhaar.uidai.gov.in) પર OTP દ્વારા લોગિન કરો.',
+        'Address Update વિકલ્પ પસંદ કરો — પોતાનો પુરાવો અથવા Head of Family (HoF) પસંદ કરો.',
+        'સ્વ-પ્રમાણિત દસ્તાવેજ અપલોડ કરો અથવા વડાની વિગતો દાખલ કરો.',
+        '₹50 સત્તાવાર ફી ભરો અને ટ્રેકિંગ માટે SRN નંબર સાચવી રાખો (ચકાસણીને આધીન).'
       ],
       portalDescription: 'myaadhaar.uidai.gov.in પોર્ટલ પર સીધા અરજી કરો.'
     },
@@ -176,17 +176,17 @@ export const LOCALIZED_SERVICES: Record<SupportedLanguage, Record<string, Locali
   English: {
     'aadhaar-address-update': {
       title: 'Aadhaar Address Update',
-      fees: '₹50 online update charge via UIDAI portal.',
+      fees: 'Official UIDAI fee: ₹50 online via myAadhaar; ₹50 at Aadhaar Seva Kendra (non-refundable).',
       documents: [
-        { name: 'Electricity Bill', details: 'Not older than 3 months, in citizen\'s name.' },
-        { name: '12-digit Aadhaar Number', details: 'Active 12-digit Aadhaar number linked with mobile for OTP.' },
-        { name: 'Valid standard address proof', details: 'Alternative if utility bill is unavailable.' }
+        { name: 'Valid Address Proof', details: 'Electricity, Water, Gas bill (under 3 months old, in applicant name), Bank passbook with photo & stamp, or registered rent agreement.' },
+        { name: '12-digit Aadhaar & Linked Mobile', details: 'Active 12-digit Aadhaar linked with mobile for OTP. If unlinked, update must be done in person at a Kendra.' },
+        { name: 'Head of Family (HoF) / Standard Certificate Alternative', details: 'If personal proof is absent: HoF address proof + Proof of Relationship (Ration card / Marksheet / Birth certificate) with HoF OTP consent within 30 days, or UIDAI Standard Certificate signed by Gazetted Officer or Panchayat Head (valid 3 months).' }
       ],
       steps: [
-        'Visit the official myAadhaar portal (myaadhaar.uidai.gov.in).',
-        'Authenticate via OTP sent to registered mobile number.',
-        'Upload self-attested electricity bill scan (PDF/JPEG).',
-        'Receive Service Request Number (SRN) for tracking.'
+        'Visit the official myAadhaar portal (myaadhaar.uidai.gov.in) and log in with mobile OTP.',
+        'Select Address Update — choose Document-based proof or Head of Family (HoF) based update.',
+        'Upload self-attested proof scan (PDF/JPEG) or enter HoF details & relationship proof.',
+        'Pay ₹50 non-refundable fee and receive Service Request Number (SRN) for tracking (subject to UIDAI verification).'
       ],
       portalDescription: 'Apply on the official portal at myaadhaar.uidai.gov.in.'
     },

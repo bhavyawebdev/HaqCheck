@@ -1,4 +1,4 @@
-import { ServiceItem } from '../types';
+import type { ServiceItem } from '../types.ts';
 
 export const SERVICES: ServiceItem[] = [
   {
@@ -7,43 +7,43 @@ export const SERVICES: ServiceItem[] = [
     subtitle: 'UIDAI Official Procedure',
     description: 'Understand the documents and procedure for updating your residential Aadhaar address.',
     iconType: 'aadhaar',
-    fees: '₹50 online update charge via UIDAI portal.',
+    fees: 'Official UIDAI fee: ₹50 online via myAadhaar; ₹50 for demographic update at Aadhaar Seva Kendra (non-refundable).',
     portalUrl: 'https://myaadhaar.uidai.gov.in',
     portalDomain: 'myaadhaar.uidai.gov.in',
     requiredDocuments: [
       {
-        name: 'Electricity Bill',
-        details: 'Not older than 3 months, in citizen\'s name.',
+        name: 'Valid Address Proof',
+        details: 'Electricity, Water, Gas bill (under 3 months old, in applicant\'s name), Bank Passbook with photo & stamp, or registered rent agreement.',
         isPrimary: true
       },
       {
-        name: '12-digit Aadhaar Number',
-        details: 'Active 12-digit Aadhaar number (linked with mobile for OTP)'
+        name: '12-digit Aadhaar & Linked Mobile',
+        details: 'Active 12-digit Aadhaar number with linked mobile for online OTP. If mobile is unlinked, update must be done in person at an Aadhaar Seva Kendra.'
       },
       {
-        name: 'Valid standard address proof',
-        details: 'Mobile number linked with Aadhaar (for OTP verification) / alternative if utility bill is unavailable'
+        name: 'Head of Family (HoF) / Standard Certificate Alternative',
+        details: 'If personal proof is absent: HoF address proof + Proof of Relationship (Ration card / Marksheet / Birth certificate) with HoF OTP consent within 30 days, or UIDAI Standard Certificate signed by Gazetted Officer or Panchayat Head (valid 3 months).'
       }
     ],
     applicationProcess: [
       {
         step: 1,
-        title: 'Visit myAadhaar',
-        description: 'Visit official myAadhaar portal (myaadhaar.uidai.gov.in)'
+        title: 'Login to myAadhaar',
+        description: 'Log in to official myAadhaar portal (myaadhaar.uidai.gov.in) with Aadhaar and mobile OTP.'
       },
       {
         step: 2,
-        title: 'Authenticate your account',
-        description: 'Authenticate via OTP sent to registered mobile number'
+        title: 'Choose Update Mode',
+        description: 'Select "Address Update" — choose personal document proof or Head of Family (HoF) based update.'
       },
       {
         step: 3,
-        title: 'Upload your address document',
-        description: 'Upload self-attested electricity bill scan (PDF/JPEG)'
+        title: 'Upload Self-Attested Document',
+        description: 'Upload self-attested proof scan (PDF/JPEG) or enter HoF Aadhaar and upload Proof of Relationship.'
       },
       {
         step: 4,
-        description: 'Receive Service Request Number (SRN) for tracking'
+        description: 'Pay ₹50 non-refundable fee and save Service Request Number (SRN) for tracking (subject to UIDAI verification).'
       }
     ]
   },

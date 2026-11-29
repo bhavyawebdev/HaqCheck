@@ -1,5 +1,6 @@
 import type { ServiceItem } from '../types.ts';
 import type { SupportedLanguage } from './multilingualAssistant.ts';
+import { SERVICES } from '../data/servicesData.ts';
 
 export type DocumentStatus = 'available' | 'missing' | 'unconfirmed' | 'conditional';
 
@@ -112,6 +113,7 @@ export function processConversationTurn(
   // 2. Check if user switched services mid-conversation
   const detectedServiceId = detectSupportedServiceRequest(text);
   let activeState = currentState;
+  let switchPrefix = '';
   const isSwitchIntent =
     currentState.stage === 'initial' ||
     currentState.stage === 'completed' ||
@@ -120,18 +122,34 @@ export function processConversationTurn(
 
   if (detectedServiceId && detectedServiceId !== currentState.serviceId && isSwitchIntent) {
     activeState = createInitialConversationState(detectedServiceId, normalizedLang);
+    const switchedService = (SERVICES || []).find(s => s.id === detectedServiceId);
+    const title = switchedService?.title || detectedServiceId;
+    if (normalizedLang === 'Hindi') {
+      switchPrefix = `${title} सेवा पर स्विच किया गया। `;
+    } else if (normalizedLang === 'Gujarati') {
+      switchPrefix = `${title} સેવા પર સ્વિચ કર્યું. `;
+    } else {
+      switchPrefix = `Switched to ${title}. `;
+    }
   }
 
+  const resolvedService = (SERVICES || []).find(s => s.id === activeState.serviceId) || targetService;
+
   // 3. Aadhaar Address Update - Comprehensive Deterministic State Machine (Journeys A & B)
-  if (
-    targetService?.id?.includes('aadhaar') ||
-    activeState.serviceId?.includes('aadhaar')
-  ) {
-    return handleAadhaarTurn(activeState, text, normalizedLang);
+  if (resolvedService?.id?.includes('aadhaar')) {
+    const turn = handleAadhaarTurn(activeState, text, normalizedLang);
+    if (switchPrefix && !turn.replyText.startsWith(switchPrefix)) {
+      turn.replyText = switchPrefix + turn.replyText;
+    }
+    return turn;
   }
 
   // 4. Default Supported Services (Non-Creamy Layer, Birth, Ration, Electricity)
-  return handleStandardServiceTurn(activeState, text, targetService, normalizedLang);
+  const turn = handleStandardServiceTurn(activeState, text, resolvedService, normalizedLang);
+  if (switchPrefix && !turn.replyText.startsWith(switchPrefix)) {
+    turn.replyText = switchPrefix + turn.replyText;
+  }
+  return turn;
 }
 
 function handleAadhaarTurn(
@@ -217,6 +235,19 @@ function handleAadhaarTurn(
 
   // Stage 2A: Mobile link response (Journey A completion)
   if (state.stage === 'asking-mobile-link') {
+    if (!isYes && !isNo) {
+      const clarify: Record<SupportedLanguage, string> = {
+        Hindi: 'कृपया स्पष्ट करें: क्या आपका मोबाइल नंबर आधार कार्ड से लिंक है ताकि ऑनलाइन ओटीपी प्राप्त हो सके? कृपया हाँ या ना में बताएं।',
+        Gujarati: 'કૃપા કરીને સ્પષ્ટ કરો: શું તમારો મોબાઈલ નંબર આધાર કાર્ડ સાથે લિંક છે જેથી ઓનલાઇન OTP મળી શકે? કૃપા કરીને હા કે ના માં જણાવો.',
+        English: 'Please clarify with yes or no: Is your active mobile number linked with your Aadhaar card for online OTP?'
+      };
+      return {
+        replyText: clarify[lang],
+        nextState: state,
+        isClarification: true
+      };
+    }
+
     const isMobileYes = isYes;
     const personalizedDocs: PersonalizedDocumentItem[] = [
       {
@@ -224,14 +255,14 @@ function handleAadhaarTurn(
         name: lang === 'Hindi' ? '12-अंकों का आधार कार्ड' : lang === 'Gujarati' ? '12-અંકનું આધાર કાર્ડ' : '12-digit Aadhaar Card',
         details: isMobileYes
           ? (lang === 'Hindi' ? 'ओटीपी सत्यापन के लिए सक्रिय मोबाइल लिंक है।' : lang === 'Gujarati' ? 'OTP ચકાસણી માટે મોબાઈલ લિંક છે.' : 'Active mobile linked for instant OTP.')
-          : (lang === 'Hindi' ? 'मोबाइल लिंक नहीं है: नामांकन केंद्र पर बायोमेट्रिक की आवश्यकता होगी।' : lang === 'Gujarati' ? 'મોબાઈલ લિંક નથી: કેન્દ્ર પર બાયોમેટ્રિક જરૂરી બનશે.' : 'Mobile not linked: Visit Aadhaar Seva Kendra for biometric update.'),
+          : (lang === 'Hindi' ? 'मोबाइल लिंक नहीं है: आधार केंद्र पर बायोमेट्रिक की आवश्यकता होगी (₹50 शुल्क, सत्यापन के अधीन)।' : lang === 'Gujarati' ? 'મોબાઈલ લિંક નથી: કેન્દ્ર પર બાયોમેટ્રિક જરૂરી બનશે (₹50 ફી, ચકાસણીને આધીન).' : 'Mobile not linked: Visit Aadhaar Seva Kendra for biometric verification (₹50 fee, subject to verification).'),
         status: isMobileYes ? 'available' : 'conditional',
         isPrimary: true
       },
       {
         id: 'address-proof',
         name: lang === 'Hindi' ? 'व्यक्तिगत पता प्रमाण (बिजली बिल / बैंक पासबुक)' : lang === 'Gujarati' ? 'વ્યક્તિગત સરનામાનો પુરાવો (વીજળી બિલ / બેંક પાસબુક)' : 'Personal Address Proof (Electricity Bill / Bank Passbook)',
-        details: lang === 'Hindi' ? 'नागरिक के अपने नाम पर (3 महीने से पुराना नहीं)।' : lang === 'Gujarati' ? 'નાગરિકના પોતાના નામે (3 મહિનાથી જૂનું નહીં).' : 'In citizen\'s own name (under 3 months old).',
+        details: lang === 'Hindi' ? 'नागरिक के अपने नाम पर (3 महीने से पुराना नहीं, स्व-सत्यापित)।' : lang === 'Gujarati' ? 'નાગરિકના પોતાના નામે (3 મહિનાથી જૂનું નહીં, સ્વ-પ્રમાણિત).' : 'In citizen\'s own name (under 3 months old, self-attested).',
         status: 'available',
         isPrimary: true
       }
@@ -241,24 +272,24 @@ function handleAadhaarTurn(
       ? [
           lang === 'Hindi' ? 'myaadhaar.uidai.gov.in पर जाएं और आधार ओटीपी से लॉगिन करें।' : lang === 'Gujarati' ? 'myaadhaar.uidai.gov.in પર જાઓ અને OTP થી લોગિન કરો.' : 'Visit myaadhaar.uidai.gov.in and log in with OTP.',
           lang === 'Hindi' ? 'Address Update विकल्प चुनें और पते के प्रमाण की स्व-सत्यापित कॉपी अपलोड करें।' : lang === 'Gujarati' ? 'Address Update પસંદ કરો અને પુરાવાની સ્કેન કોપી અપલોડ કરો.' : 'Select Address Update and upload your self-attested proof document.',
-          lang === 'Hindi' ? '₹50 ऑनलाइन शुल्क का भुगतान करें और SRN नंबर सुरक्षित रखें।' : lang === 'Gujarati' ? '₹50 ઓનલાઈન ફી ભરો અને SRN નંબર સાચવી રાખો.' : 'Pay ₹50 online fee and save your Service Request Number (SRN).'
+          lang === 'Hindi' ? '₹50 आधिकारिक गैर-वापसी योग्य शुल्क भरें और ट्रैकिंग हेतु SRN नंबर सुरक्षित रखें।' : lang === 'Gujarati' ? '₹50 સત્તાવાર બિન-પરત ફી ભરો અને SRN નંબર સાચવી રાખો.' : 'Pay ₹50 official non-refundable fee and save your Service Request Number (SRN).'
         ]
       : [
           lang === 'Hindi' ? 'निकटतम आधार सेवा केंद्र (ASK) का अपॉइंटमेंट बुक करें।' : lang === 'Gujarati' ? 'નજીકના આધાર સેવા કેન્દ્રની મુલાકાત લો.' : 'Book an appointment at the nearest Aadhaar Seva Kendra.',
           lang === 'Hindi' ? 'मूल पता प्रमाण और आधार कार्ड साथ लेकर जाएं।' : lang === 'Gujarati' ? 'મૂળ દસ્તાવેજો સાથે રૂબરૂ જાઓ.' : 'Carry your original address proof and Aadhaar card.',
-          lang === 'Hindi' ? 'बायोमेट्रिक सत्यापन कराकर पावती पर्ची प्राप्त करें।' : lang === 'Gujarati' ? 'બાયોમેટ્રિક વેરિફિકેશન કરાવી પહોંચ મેળવો.' : 'Complete biometric verification and collect the update slip.'
+          lang === 'Hindi' ? 'बायोमेट्रिक सत्यापन कराकर पावती पर्ची प्राप्त करें (यूआईडीएआई सत्यापन के अधीन)।' : lang === 'Gujarati' ? 'બાયોમેટ્રિક વેરિફિકેશન કરાવી પહોંચ મેળવો (UIDAI ચકાસણીને આધીન).' : 'Complete biometric verification and collect the update slip (subject to UIDAI verification).'
         ];
 
     const reply: Record<SupportedLanguage, string> = {
       Hindi: isMobileYes
-        ? 'शानदार! आपकी व्यक्तिगत चेकलिस्ट तैयार है: आप myAadhaar पोर्टल पर ₹50 शुल्क भरकर स्व-सत्यापित बिजली बिल के साथ 5 मिनट में ऑनलाइन पता बदल सकते हैं। नीचे चेकलिस्ट देखें।'
-        : 'समझ गया। चूंकि मोबाइल लिंक नहीं है, आपको मूल बिजली बिल के साथ आधार सेवा केंद्र पर जाना होगा। आपकी कस्टमाइज्ड चेकलिस्ट नीचे तैयार है।',
+        ? 'शानदार! आपकी व्यक्तिगत चेकलिस्ट तैयार है: चूंकि आपके पास स्वयं का पता प्रमाण और मोबाइल ओटीपी उपलब्ध है, आप myAadhaar पोर्टल पर ₹50 आधिकारिक गैर-वापसी योग्य शुल्क भरकर ऑनलाइन आवेदन जमा कर सकते हैं (यूआईडीएआई द्वारा दस्तावेज़ सत्यापन के अधीन)। नीचे चेकलिस्ट देखें।'
+        : 'समझ गया। चूंकि मोबाइल लिंक नहीं है, ऑनलाइन अपडेट संभव नहीं है। आपको मूल पते के प्रमाण और बायोमेट्रिक सत्यापन के लिए आधार सेवा केंद्र (ASK) पर जाना होगा (₹50 शुल्क, यूआईडीएआई सत्यापन के अधीन)। आपकी चेकलिस्ट नीचे तैयार है।',
       Gujarati: isMobileYes
-        ? 'સરસ! તમારી ચેકલિસ્ટ તૈયાર છે: તમે myAadhaar પોર્ટલ પર ₹50 ફી ભરીને વીજળી બિલ સાથે ઓનલાઇન સરનામું બદલી શકો છો. નીચે ચેકલિસ્ટ જુઓ.'
-        : 'સમજાયું. મોબાઈલ લિંક ન હોવાથી, તમારે મૂળ વીજળી બિલ સાથે આધાર કેન્દ્રની મુલાકાત લેવી પડશે. તમારી કસ્ટમાઇઝ ચેકલિસ્ટ નીચે તૈયાર છે.',
+        ? 'સરસ! તમારી વ્યક્તિગત ચેકલિસ્ટ તૈયાર છે: તમારી પાસે પોતાના નામે સરનામાનો પુરાવો અને મોબાઈલ OTP હોવાથી, તમે myAadhaar પોર્ટલ પર ₹50 સત્તાવાર ફી ભરીને ઓનલાઇન અરજી કરી શકો છો (UIDAI ચકાસણીને આધીન). નીચે ચેકલિસ્ટ જુઓ.'
+        : 'સમજાયું. મોબાઈલ લિંક ન હોવાથી, તમારે મૂળ સરનામાના પુરાવા અને બાયોમેટ્રિક વેરિફિકેશન માટે આધાર સેવા કેન્દ્રની મુલાકાત લેવી પડશે (₹50 ફી, UIDAI ચકાસણીને આધીન). તમારી ચેકલિસ્ટ નીચે તૈયાર છે.',
       English: isMobileYes
-        ? 'Great! Your personalized checklist is ready: Since you have your own address proof and mobile OTP, you can update your address online at myaadhaar.uidai.gov.in for ₹50. Review your checklist below.'
-        : 'Understood. Since your mobile is not linked, you will need to carry your original electricity bill to an Aadhaar Seva Kendra. Your custom checklist is ready below.'
+        ? 'Great! Your personalized checklist is ready: Since you have accepted address proof in your own name and an active mobile link, you can submit an address update on myaadhaar.uidai.gov.in for the official ₹50 fee (subject to UIDAI document verification). Review your checklist below.'
+        : 'Understood. Since your mobile number is not linked, online update is not available. You must carry your original address proof to an Aadhaar Seva Kendra for biometric verification (₹50 demographic fee, subject to verification). Your checklist is ready below.'
     };
 
     return {
@@ -277,6 +308,19 @@ function handleAadhaarTurn(
 
   // Stage 2B: Head of Family Consent response (Journey B completion)
   if (state.stage === 'asking-head-consent') {
+    if (!isYes && !isNo) {
+      const clarify: Record<SupportedLanguage, string> = {
+        Hindi: 'कृपया स्पष्ट करें: क्या आपके परिवार के मुखिया (माता/पिता/पति/पत्नी) के पास वैध पता प्रमाण है और वे मुखिया सहमति (HoF consent) देने के लिए सहमत हैं? कृपया हाँ या ना में बताएं।',
+        Gujarati: 'કૃપા કરીને સ્પષ્ટ કરો: શું પરિવારના વડા (માતા/પિતા/પતિ/પત્ની) પાસે માન્ય સરનામાનો પુરાવો છે અને તેઓ વડાની સંમતિ (HoF consent) આપવા તૈયાર છે? કૃપા કરીને હા કે ના માં જણાવો.',
+        English: 'Please clarify with yes or no: Does the Head of your Family have valid address proof and agree to provide Head of Family (HoF) consent?'
+      };
+      return {
+        replyText: clarify[lang],
+        nextState: state,
+        isClarification: true
+      };
+    }
+
     const hasHeadConsent = isYes;
     const personalizedDocs: PersonalizedDocumentItem[] = hasHeadConsent
       ? [
@@ -306,7 +350,7 @@ function handleAadhaarTurn(
           {
             id: 'standard-cert',
             name: lang === 'Hindi' ? 'यूआईडीएआई मानक प्रमाण पत्र (गजटेड अधिकारी / ग्राम प्रधान द्वारा जारी)' : lang === 'Gujarati' ? 'UIDAI સ્ટાન્ડર્ડ સર્ટિફિકેટ (સરપંચ / ગેઝેટેડ ઓફિસર દ્વારા)' : 'UIDAI Standard Certificate (Gazetted Officer / Village Head)',
-            details: lang === 'Hindi' ? 'यूआईडीएआई प्रारूप पर मुहर और हस्ताक्षर युक्त प्रमाणपत्र।' : lang === 'Gujarati' ? 'નિર્ધારિત ફોર્મેટ પર સહી-સિક્કા વાળો દાખલો.' : 'Signed and stamped certificate on official UIDAI format.',
+            details: lang === 'Hindi' ? 'यूआईडीएआई प्रारूप पर मुहर और हस्ताक्षर युक्त प्रमाणपत्र (जारी होने से 3 माह मान्य)।' : lang === 'Gujarati' ? 'નિર્ધારિત ફોર્મેટ પર સહી-સિક્કા વાળો દાખલો (3 મહિના માન્ય).' : 'Signed and stamped certificate on official UIDAI format (valid for 3 months).',
             status: 'missing',
             isPrimary: true
           },
@@ -333,14 +377,14 @@ function handleAadhaarTurn(
 
     const reply: Record<SupportedLanguage, string> = {
       Hindi: hasHeadConsent
-        ? 'शानदार! आप यूआईडीएआई के "Head of Family (HoF)" नियम के तहत पता बदल सकते हैं। आपको मुखिया का आधार और संबंध प्रमाण (जैसे राशन कार्ड) की आवश्यकता होगी। नीचे कस्टमाइज्ड चेकलिस्ट देखें।'
-        : 'यदि अपने नाम पर या परिवार के मुखिया का प्रमाण उपलब्ध नहीं है, तो आप राजपत्रित अधिकारी या ग्राम प्रधान द्वारा हस्ताक्षरित UIDAI मानक प्रमाण पत्र का उपयोग कर सकते हैं। आपकी अनुकूलित चेकलिस्ट नीचे तैयार है।',
+        ? 'शानदार! आप यूआईडीएआई के "Head of Family (HoF)" नियम के तहत पता बदलने के लिए आवेदन कर सकते हैं। इसके लिए मुखिया का आधार, संबंध प्रमाण (जैसे राशन कार्ड या जन्म प्रमाण पत्र) और मुखिया द्वारा 30 दिनों के भीतर ऑनलाइन अनुमोदन अनिवार्य है (₹50 शुल्क, यूआईडीएआई सत्यापन के अधीन)। नीचे चेकलिस्ट देखें।'
+        : 'यदि अपने नाम पर या परिवार के मुखिया का प्रमाण उपलब्ध नहीं है, तो आप राजपत्रित अधिकारी या ग्राम प्रधान द्वारा हस्ताक्षरित UIDAI मानक प्रमाण पत्र (3 महीने के लिए वैध) के साथ आवेदन कर सकते हैं (यूआईडीएआई सत्यापन के अधीन)। नीचे चेकलिस्ट देखें।',
       Gujarati: hasHeadConsent
-        ? 'ઉત્તમ! તમે UIDAI ના "Head of Family (HoF)" નિયમ હેઠળ સરનામું બદલી શકો છો. તમને વડાનું આધાર અને સંબંધનો પુરાવો (જેમ કે રેશનકાર્ડ) જોઈશે. નીચે ચેકલિસ્ટ જુઓ.'
-        : 'જો પોતાના નામે કે વડાનો પુરાવો ન હોય, તો તમે ગેઝેટેડ ઓફિસર અથવા સરપંચના સહી-સિક્કા વાળું UIDAI સ્ટાન્ડર્ડ સર્ટિફિકેટ વાપરી શકો છો. નીચે ચેકલિસ્ટ તૈયાર છે.',
+        ? 'ઉત્તમ! તમે UIDAI ના "Head of Family (HoF)" નિયમ હેઠળ સરનામું બદલી શકો છો. આ માટે વડાનું આધાર, સંબંધનો પુરાવો (જેમ કે રેશનકાર્ડ) અને વડા દ્વારા 30 દિવસમાં ઓનલાઇન મંજૂરી જરૂરી છે (₹50 ફી, UIDAI ચકાસણીને આધીન). નીચે ચેકલિસ્ટ જુઓ.'
+        : 'જો પોતાના નામે કે વડાનો પુરાવો ન હોય, તો તમે ગેઝેટેડ ઓફિસર અથવા સરપંચના સહી-સિક્કા વાળું UIDAI સ્ટાન્ડર્ડ સર્ટિફિકેટ (3 મહિના માન્ય) વાપરી શકો છો (UIDAI ચકાસણીને આધીન). નીચે ચેકલિસ્ટ જુઓ.',
       English: hasHeadConsent
-        ? 'Excellent! You qualify for the UIDAI "Head of Family (HoF)" address update. You will need the HoF\'s Aadhaar, address document, and a Proof of Relationship (such as a ration card or marksheet). See your custom checklist below.'
-        : 'Since you don\'t have proof in your name or HoF consent, you can use the official UIDAI Standard Certificate endorsed by a Gazetted Officer or Village Head. Your custom checklist is ready below.'
+        ? 'Great! Under UIDAI rules, you can apply using the Head of Family (HoF) based process. This conditionally requires your HoF\'s Aadhaar, a valid Proof of Relationship document (such as a ration card or marksheet), and the HoF\'s online consent within 30 days (₹50 fee, subject to UIDAI approval). Review your checklist below.'
+        : 'If neither personal proof nor HoF consent is available, you can obtain a UIDAI Standard Certificate signed and stamped by a Gazetted Officer or Village Panchayat Head (valid for 3 months) for offline center submission, subject to UIDAI verification. Review your checklist below.'
     };
 
     return {
@@ -418,6 +462,19 @@ function handleStandardServiceTurn(
   }
 
   // Completing standard service dialogue
+  if (!isYes && !isNo) {
+    const clarify: Record<SupportedLanguage, string> = {
+      Hindi: `कृपया स्पष्ट करें: क्या आपके पास ${service.title} के लिए आवश्यक प्राथमिक दस्तावेज़ उपलब्ध हैं? कृपया हाँ या ना में बताएं।`,
+      Gujarati: `કૃપા કરીને સ્પષ્ટ કરો: શું તમારી પાસે ${service.title} માટે જરૂરી મુખ્ય દસ્તાવેજ ઉપલબ્ધ છે? કૃપા કરીને હા કે ના માં જણાવો.`,
+      English: `Please clarify with yes or no: Do you have the primary required documents ready for ${service.title}?`
+    };
+    return {
+      replyText: clarify[lang],
+      nextState: state,
+      isClarification: true
+    };
+  }
+
   const hasProof = isYes;
   const docsList = service.requiredDocuments || [];
   const personalizedDocs: PersonalizedDocumentItem[] = docsList.map((doc, idx) => ({
