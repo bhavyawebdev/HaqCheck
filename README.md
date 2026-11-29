@@ -1,44 +1,74 @@
-# HaqCheck
-A responsive civic-service directory and preparation assistant built with React, TypeScript, Vite, and Lucide icons.
+# HaqCheck — Your Rights. Your Voice.
 
-## Run locally
-- `npm install` if dependencies are missing.
-- `npm run dev -- --host 127.0.0.1`
-- Open http://127.0.0.1:5173
-- `npm run build` checks TypeScript and generates production files in `dist`.
+HaqCheck is an accessible, voice-first civic preparation assistant and government service directory built with React, TypeScript, Vite, and Lucide icons.
 
-## Pages
-- `/`: introduction, service shortcuts, and the How it works section.
-- `/services`: searchable directory with category filters and an empty-results state.
-- `/guidance?service=<id>`: service-specific documents, preparation progress, application steps, print view, and official portal.
-- `/assistant?service=<id>`: text and browser speech input, suggested questions, service selector, and read-aloud responses.
+> **Disclaimer**: HaqCheck is an independent civic guidance platform. It is not affiliated with, authorized by, or an official portal of the Government of India or any state government. It does not issue official records, process applications, or collect identity documents. Always verify current fees and rules with designated government authorities.
 
-The six-screen developer switcher has been removed from the live interface. Idle, conversation, listening, error, and audio playback are states of one assistant page.
+---
 
-Navigation uses browser history and supports direct links and refreshes. The existing nginx configuration serves the SPA for these routes.
+## 1. Quick Start with Docker (Single Command)
 
-## Data and privacy
-Document checkmarks are stored in sessionStorage per service. Conversations stay in component memory and clear when leaving the assistant. No backend, account, document upload, or application submission is implemented.
+No secret keys or `.env` files are required. The core app starts cleanly out-of-the-box:
 
-The assistant uses keyword matching and the local service directory. It is not connected to an AI model or government records. Speech recognition depends on browser support and may use the browser vendor's speech service. English, Hindi, and Gujarati are voice input options; response text and read-aloud output are English. Microphone failures show an actual error and retain keyboard input; they do not simulate speech.
+```bash
+docker compose up --build
+```
 
-Service data in `src/data/servicesData.ts` is inherited preparation content, not independently verified current government policy. The interface directs users to official authorities to confirm fees and requirements. Verify the catalog before public launch.
+- **Mapped Port**: Open [http://localhost:3000](http://localhost:3000) in your browser.
+- The container builds the production bundle and serves it via Nginx with single-page application (SPA) routing fallback on port `3000:80`.
+- To stop the container:
+```bash
+docker compose down
+```
 
-## Design
-Forest green and soft sage, consistent typography, accessible focus states, responsive navigation, keyboard-friendly forms, reduced-motion support, and print styling for guides. No API keys or extra packages are needed for the redesign.
+---
 
-## Validation
-See `REDESIGN-REVIEW.md` for the browser checks and known limits.
+## 2. Run Locally (Node / npm)
 
+```bash
+# 1. Install dependencies
+npm install
 
-## Voice-first interaction update
-Ask HaqCheck now has a large centered microphone that remains sticky while users review the inline document guide. The keyboard input is an optional collapsed fallback.
+# 2. Start local development server
+npm run dev -- --host 127.0.0.1 --port 3000
 
-A user starts recording explicitly. Five seconds of browser-detected silence closes recognition and submits the collected transcript once. Five seconds without a transcript closes without submitting. Speech activity resets the silence deadline; browser recognition restarts retain the same deadline and accumulated transcript. Cancel, language changes, errors, and leaving the page dispose of the recording and timers. Send now is also available.
+# 3. Build & typecheck for production
+npm run build
+```
 
-The submission target remains the existing local HaqCheck response handler. No AI backend or credentials are configured. Real speech detection depends on browser support and speech-service event timing.
+---
 
-Validation: `node --test tests/voiceSession.test.mjs` passes eight deterministic lifecycle tests. `npm run build` passes. Browser checks confirmed the centered mic, inline document checklist, and no horizontal overflow at 390px. Live microphone capture was not exercised.
+## 3. Four Core Screens & Scope
 
-## Current entry points (29 November 2026)
-The live app uses `src/App.tsx`, `src/product.tsx`, and `src/index.css`. Legacy prototype pages/components are retained but no longer imported. Routes are `/`, `/services`, `/guidance?service=<id>`, and `/assistant?service=<id>`. See `REDESIGN-REVIEW.md` for the latest validation and backup location.
+In accordance with Hackathon Round 2 scope lock:
+1. **Landing Page (`/`)**: Value proposition, service shortcuts, and interactive "How it works" civic walkthrough.
+2. **Government Service Discovery (`/services`)**: Searchable, categorised catalog (Aadhaar address update, Non-Creamy Layer OBC certificate, Birth certificate registration, Ration card addition, Electricity name transfer) with keyword filtering.
+3. **Voice Assistant Workspace (`/assistant?service=<id>`)**: Voice-first conversation workspace featuring centered microphone with pulsing audio indicators, multilingual language selection (English, हिन्दी, ગુજરાતી), live speech-to-text transcriptions, read-aloud voice output, and keyboard typing fallback.
+4. **Personalised Guidance & Document Checklist (`/guidance?service=<id>`)**: Interactive document readiness checklist with completion progress, required proofs, official portals, application stages, and printer-friendly view.
+
+*Ready, listening, processing, speaking, and permission-denied are states of the assistant component, not separate screens.*
+
+---
+
+## 4. Voice Capabilities & Browser Limitations
+
+- **Speech Recognition (`webkitSpeechRecognition` / `SpeechRecognition`)**:
+  - Web Speech API is supported natively in modern Chromium browsers (Google Chrome, Microsoft Edge, Brave) and Safari.
+  - Recognition requires microphone permission and a secure context (`localhost` or `HTTPS`).
+  - Audio recognition may depend on browser-vendor cloud speech processing. If unavailable or blocked, an honest recovery message is displayed and the integrated keyboard input is readily available.
+- **Speech Synthesis (`window.speechSynthesis`)**:
+  - The assistant speaks answers aloud using native localized voices in English, Hindi, and Gujarati.
+- **Multilingual Support**:
+  - Supports English (`en-IN`), Hindi (`hi-IN`), and Gujarati (`gu-IN`), with smart script and keyword detection (including Hinglish and Gujlish).
+- **Interruption (Barge-in)**:
+  - Users can interrupt spoken guidance by tapping the mic or interrupt button to immediately start speaking again.
+
+---
+
+## 5. Privacy & Architecture
+
+- **Zero Secrets / Zero API Keys Required**: Starts and operates completely without external credentials.
+- **Client-Side Privacy**: No login, sign-up, passwords, backend database, tracking, or document uploads. Document checklist state is saved in temporary browser session storage. No biometric numbers or sensitive personal identity data is stored.
+- **Automated Verification**:
+  - Build check: `npm run build` (TypeScript + Vite)
+  - Voice session test suite: `node --test tests/voiceSession.test.mjs` (8/8 deterministic lifecycle tests passing)
