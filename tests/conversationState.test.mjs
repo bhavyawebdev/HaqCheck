@@ -271,6 +271,43 @@ test('Service switching recognizes another supported service mid-conversation an
 
   let hinSwitch2 = processConversationTurn(aadhaarStateHin, 'जन्म प्रमाण पत्र', mockAadhaarService, 'Hindi');
   assert.equal(hinSwitch2.nextState.serviceId, 'birth-certificate');
+
+  // Cross-service switch to Non-Creamy Layer across English, Gujarati, and Hindi (including "non criminal" pronunciation)
+  let nclEngSwitch = processConversationTurn(state, 'I want to apply for non criminal layer', mockAadhaarService, 'English');
+  assert.equal(nclEngSwitch.nextState.serviceId, 'non-creamy-layer', 'Must switch to Non-Creamy Layer when citizen asks for non criminal layer in English');
+  assert.match(nclEngSwitch.replyText, /Switched to.*Non-Creamy/i);
+
+  let nclGujSwitch = processConversationTurn(aadhaarStateGuj, 'મને નોન ક્રિમિનલ સર્ટિફિકેટ વિશે જણાવો', mockAadhaarService, 'Gujarati');
+  assert.equal(nclGujSwitch.nextState.serviceId, 'non-creamy-layer', 'Must switch to Non-Creamy Layer when citizen asks in Gujarati');
+  assert.match(nclGujSwitch.replyText, /નોન-ક્રીમી લેયર.*સ્વિચ કર્યું/);
+
+  let nclHinSwitch = processConversationTurn(aadhaarStateHin, 'नॉन क्रिमिनल सर्टिफिकेट कैसे बनवाएं?', mockAadhaarService, 'Hindi');
+  assert.equal(nclHinSwitch.nextState.serviceId, 'non-creamy-layer', 'Must switch to Non-Creamy Layer when citizen asks in Hindi');
+  assert.match(nclHinSwitch.replyText, /नॉन-क्रीमी लेयर.*स्विच किया गया/);
+
+  // Cross-service switch to Electricity Bill across English, Gujarati, and Hindi
+  let elecEngSwitch = processConversationTurn(state, 'how to transfer electricity bill name?', mockAadhaarService, 'English');
+  assert.equal(elecEngSwitch.nextState.serviceId, 'electricity-bill-assistance');
+  assert.match(elecEngSwitch.replyText, /Switched to.*Electricity/i);
+
+  let elecGujSwitch = processConversationTurn(aadhaarStateGuj, 'લાઈટ બિલ નામ ટ્રાન્સફર કેવી રીતે કરવું?', mockAadhaarService, 'Gujarati');
+  assert.equal(elecGujSwitch.nextState.serviceId, 'electricity-bill-assistance');
+  assert.match(elecGujSwitch.replyText, /વીજળી બિલ.*સ્વિચ કર્યું/);
+
+  let elecHinSwitch = processConversationTurn(aadhaarStateHin, 'बिजली बिल नाम ट्रांसफर कैसे करें?', mockAadhaarService, 'Hindi');
+  assert.equal(elecHinSwitch.nextState.serviceId, 'electricity-bill-assistance');
+  assert.match(elecHinSwitch.replyText, /बिजली बिल.*स्विच किया गया/);
+
+  // Cross-service switch from NCL to Birth Certificate & Aadhaar
+  let nclState = {
+    ...createInitialConversationState('non-creamy-layer', 'Gujarati'),
+    stage: 'asking-own-proof'
+  };
+  let backToBirth = processConversationTurn(nclState, 'હવે જન્મ પ્રમાણપત્ર કઢાવવું છે', mockBirthService, 'Gujarati');
+  assert.equal(backToBirth.nextState.serviceId, 'birth-certificate');
+
+  let backToAadhaar = processConversationTurn(nclState, 'આધાર કાર્ડ માં સરનામું બદલવું છે', mockBirthService, 'Gujarati');
+  assert.equal(backToAadhaar.nextState.serviceId, 'aadhaar-address-update');
 });
 
 test('Missing document guidance for Birth Certificate when citizen lacks hospital discharge slip', () => {

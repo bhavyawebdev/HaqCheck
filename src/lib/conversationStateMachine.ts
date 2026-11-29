@@ -109,36 +109,34 @@ export function detectAffirmative(text: string): boolean {
 export function detectSupportedServiceRequest(text: string): string | null {
   const lower = text.toLowerCase();
 
-  // 1. Aadhaar
-  if (/(aadhaar|aadhar|आधार|આધાર|uidai|યૂઆઇડી|યુઆઇડી|यूआईडी)/i.test(lower)) {
+  // 1. Aadhaar (English, Gujarati, Hindi, Hinglish, Gujlish)
+  if (/(aadhaar|aadhar|adhar|आधार|આધાર|uidai|યૂઆઇડી|યુઆઇડી|यूआईडी)/i.test(lower)) {
     return 'aadhaar-address-update';
   }
 
-  // 2. Birth Certificate (English, Gujarati, Hindi, Hinglish, Gujlish)
-  // Matches: birth, janam, janm, discharge, hospital slip
-  // Devanagari: जन्म, जनम, बर्थ, सर्टिफिकेट, प्रमाणपत्र, प्रमाण पत्र
-  // Gujarati: જન્મ, જનમ, બર્થ, સર્ટિફિકેટ, સર્ટીફીકેટ, પ્રમાણપત્ર, દાખલો, ડિસ્ચાર્જ
+  // 2. Non-Creamy Layer / Caste / OBC Certificate (English, Gujarati, Hindi, Hinglish, Gujlish)
+  // Check before birth-certificate so queries like 'non criminal certificate', 'ncl', or 'caste certificate' match NCL
   if (
-    /(birth|janam|janm|discharge|ડિસ્ચાર્જ|जन्म|જનમ|જન્મ|બર્થ|बर्थ)/i.test(lower) ||
-    (/(સર્ટિફિકેટ|સર્ટીફીકેટ|દાખલો|सर्टिफिकेट|प्रमाण पत्र|प्रमाणपत्र)/i.test(lower) &&
-     !/(creamy|caste|obc|जाति|જાતિ|ક્રીમી|ક્રિમી|नॉन)/i.test(lower) &&
-     !/(aadhaar|aadhar|आधार|આધાર)/i.test(lower))
+    /(creamy|criminal|caste|जाति|જાતિ|ncl|obc|ओबीसी|ઓબીસી|non-creamy|non creamy|non-criminal|non criminal|ક્રિમીલેયર|ક્રીમીલેયર|ક્રિમિલેયર|ક્રીમિલેયર|ક્રિમી|ક્રીમી|ક્રિમિનલ|ક્રિમીનલ|नॉन क्रीमी|नॉनक्रीमी|नॉन क्रिमिनल|नॉनक्रिमिनल|क्रीमीलेयर|क्रीमी लेयर|क्रिमिनल|જ્ઞાતિ)/i.test(lower)
+  ) {
+    return 'non-creamy-layer';
+  }
+
+  // 3. Birth Certificate (English, Gujarati, Hindi, Hinglish, Gujlish)
+  // Must explicitly require birth, janam, janm, or hospital discharge to prevent collision with generic certificate queries
+  if (
+    /(birth|janam|janm|discharge|hospital slip|ડિસ્ચાર્જ|डिસ્चार्ज|जन्म|जनम|\u0a9c\u0aa8\u0acd\u0aae|\u0a9c\u0aa8\u0aae|જન્મ|જનમ|બર્થ|बर्थ)/i.test(lower)
   ) {
     return 'birth-certificate';
   }
 
-  // 3. Non-Creamy Layer / Caste Certificate
-  if (/(creamy|caste|जाति|જાતિ|ncl|obc|ओबीसी|ઓબીસી|non-creamy|non creamy|ક્રિમીલેયર|ક્રીમીલેયર|ક્રિમિલેયર|ક્રીમિલેયર|ક્રિમી|ક્રીમી|नॉन क्रीमी|नॉनक्रीमी|क्रीमीलेयर|क्रीमी लेयर)/i.test(lower)) {
-    return 'non-creamy-layer';
-  }
-
-  // 4. Ration Card
-  if (/(ration|rashan|राशन|રેશન|રાશન|food grain|nfsa|અનાજ|સભ્ય|રાશનકાર્ડ|રેશનકાર્ડ|राशन कार्ड|राशनकार्ड)/i.test(lower)) {
+  // 4. Ration Card (English, Gujarati, Hindi, Hinglish, Gujlish)
+  if (/(ration|rashan|राशन|રેશન|રાશન|food grain|nfsa|અનાજ|સભ્ય|રાશનકાર્ડ|રેશનકાર્ડ|રાશન કાર્ડ|રેશન કાર્ડ|રાશન કાર્ડ|राशन कार्ड|राशनकार्ड)/i.test(lower)) {
     return 'ration-card-update';
   }
 
-  // 5. Electricity Bill
-  if (/(electricity|power bill|bijli|light bill|बिजली|વીજળી|meter|મીટર|मीटर|ugvcl|dgvcl|લાઈટ બિલ|લાઇટ બિલ|લાઇટબિલ|લાઈટબિલ|बिजली बिल|बिजली का बिल|વીજળીનું બિલ)/i.test(lower)) {
+  // 5. Electricity Bill (English, Gujarati, Hindi, Hinglish, Gujlish)
+  if (/(electricity|electric|power bill|bijli|light bill|बिजली|વીજળી|meter|મીટર|मीटर|ugvcl|dgvcl|pgvcl|mgvcl|લાઇટ બિલ|લાઈટ બિલ|લાઇટબિલ|લાઈટબિલ|લાઈટ નો|લાઇટ નો|बिजली बिल|बिजली का bill|बिजली का बिल|વીજળીનું બિલ|વીજળી બિલ)/i.test(lower)) {
     return 'electricity-bill-assistance';
   }
 
@@ -189,16 +187,16 @@ export function processConversationTurn(
 
   const isAnsweringAddressProof = currentState.serviceId.includes('aadhaar') &&
     currentState.stage === 'asking-own-proof' &&
-    (detectAffirmative(text) || detectNegative(text)) &&
-    !/\b(how|kaise|apply|transfer|કેવી રીતે|birth|બર્થ|बर्थ|जन्म|જન્મ|ration|राशन|રેશન)\b/i.test(text);
+    (
+      (detectAffirmative(text) && !/\b(how|kaise|apply|transfer|change|process|switch|instead|કેવી રીતે|ટ્રાન્સફર|બદલવું|बदलना|ट्रांसफर|દૂસરા|બીજું)\b/i.test(text)) ||
+      (detectNegative(text) && !/\b(how|kaise|apply|transfer|switch|instead|birth|બર્થ|बर्थ|જન્મ|જનમ|जन्म|जनम|ration|રાશન|રેશન|राशन|criminal|creamy|ક્રીમી|ક્રિમી|ક્રિમિનલ|क्रीमी|क्रिमिनल|બીજું|દૂસરા)\b/i.test(text))
+    );
 
-  const isSwitchIntent =
-    (currentState.stage === 'initial' ||
-     currentState.stage === 'completed' ||
-     currentState.stage === 'clarifying' ||
-     hasSwitchQuestionAction ||
-     (detectedServiceId && !currentState.serviceId.includes(detectedServiceId))) &&
-    !isAnsweringAddressProof;
+  const isSwitchIntent = Boolean(
+    detectedServiceId &&
+    detectedServiceId !== currentState.serviceId &&
+    !isAnsweringAddressProof
+  );
 
   if (detectedServiceId && detectedServiceId !== currentState.serviceId && isSwitchIntent) {
     activeState = createInitialConversationState(detectedServiceId, normalizedLang);
@@ -300,7 +298,9 @@ function handleAadhaarTurn(
         serviceId: 'aadhaar-address-update',
         language: lang,
         stage: 'asking-own-proof',
-        previousQuestionId: 'q-own-proof'
+        previousQuestionId: 'q-own-proof',
+        personalizedDocuments: (SERVICES || []).find(s => s.id === 'aadhaar-address-update')?.requiredDocuments.map((doc, idx) => ({ id: `aadhaar-doc-${idx}`, name: doc.name, details: doc.details, status: 'unconfirmed', isPrimary: doc.isPrimary })) || [],
+        nextSteps: ((SERVICES || []).find(s => s.id === 'aadhaar-address-update')?.applicationProcess || []).map(s => s.description || String(s))
       }
     };
   }
@@ -581,7 +581,9 @@ function handleStandardServiceTurn(
         ...state,
         serviceId: service.id,
         stage: 'asking-own-proof',
-        previousQuestionId: 'q-std-proof'
+        previousQuestionId: 'q-std-proof',
+        personalizedDocuments: (service.requiredDocuments || []).map((doc, idx) => ({ id: `${service.id}-doc-${idx}`, name: doc.name, details: doc.details, status: 'unconfirmed', isPrimary: doc.isPrimary })),
+        nextSteps: (service.applicationProcess || []).map(s => s.description || (s as any).text || String(s))
       }
     };
   }
