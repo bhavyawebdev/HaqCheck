@@ -23,6 +23,16 @@ import {
 import { SERVICES } from './data/servicesData';
 import { ServiceItem } from './types';
 import { createVoiceSession, VoiceSession } from './lib/voiceSession';
+import {
+  SupportedLanguage,
+  LANGUAGE_CODES,
+  detectQueryLanguage,
+  buildLocalizedAnswer,
+  getLocalizedSuggestions,
+  getBestVoice,
+  LOCALIZED_SERVICES,
+  MULTILINGUAL_SERVICE_TERMS
+} from './lib/multilingualAssistant';
 
 const icons = { aadhaar: CreditCard, ncl: Award, birth: FileText, ration: Users, electricity: Zap };
 const categories = { aadhaar: 'Identity', ncl: 'Certificates', birth: 'Certificates', ration: 'Household', electricity: 'Household' };
@@ -307,18 +317,10 @@ export function Guide({ service, embedded = false }: { service: ServiceItem; emb
   );
 }
 
-const terms: Record<string, string[]> = {
-  'aadhaar-address-update': ['aadhaar', 'aadhar', 'आधार', 'આધાર', 'uidai'],
-  'birth-certificate': ['birth', 'जन्म', 'જન્મ', 'janam', 'crsorgi'],
-  'non-creamy-layer': ['creamy', 'caste', 'जाति', 'જાતિ', 'ncl', 'obc'],
-  'ration-card-update': ['ration', 'राशन', 'રેશન', 'food grain', 'pds'],
-  'electricity-bill-assistance': ['electricity', 'power bill', 'बिजली', 'વીજળી', 'light bill', 'bill']
-};
-
 export function Assistant({ service }: { service: ServiceItem }) {
   const [active, setActive] = useState(service);
-  const [language, setLanguage] = useState('English');
-  const [messages, setMessages] = useState<{ role: string; text: string }[]>([]);
+  const [language, setLanguage] = useState<SupportedLanguage>('English');
+  const [messages, setMessages] = useState<{ role: string; text: string; lang?: string }[]>([]);
   const [input, setInput] = useState('');
   const [transcript, setTranscript] = useState('');
   const [status, setStatus] = useState('Ready when you are');
@@ -326,16 +328,42 @@ export function Assistant({ service }: { service: ServiceItem }) {
   const [speaking, setSpeaking] = useState(false);
   const [supported, setSupported] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
+  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
 
   const session = useRef<VoiceSession | null>(null);
-  const replyRef = useRef<(t: string) => void>(() => {});
+  const replyRef = useRef<(t: string, fromVoice?: boolean) => void>(() => {});
   const guideRef = useRef<HTMLDivElement>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const greetedRef = useRef(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to bottom of chat when new message arrives or transcript updates
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, transcript]);
 
   // Sync active service if prop changes
   useEffect(() => {
     setActive(service);
   }, [service.id]);
+
+  // Load available system voices for Hindi, Gujarati, and English
+  useEffect(() => {
+    const loadVoices = () => {
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        setAvailableVoices(window.speechSynthesis.getVoices());
+      }
+    };
+    loadVoices();
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+    return () => {
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.onvoiceschanged = null;
+      }
+    };
+  }, []);
 
   const stop = () => {
     session.current?.cancel();
@@ -358,7 +386,13 @@ export function Assistant({ service }: { service: ServiceItem }) {
   useEffect(() => {
     stop();
     setTranscript('');
-    setStatus('Ready when you are');
+    setStatus(
+      language === 'Hindi'
+        ? 'तैयार हैं, अपना सवाल पूछें'
+        : language === 'Gujarati'
+        ? 'તૈયાર છીએ, તમારો પ્રશ્ન પૂછો'
+        : 'Ready when you are'
+    );
   }, [language]);
 
   useEffect(() => {
@@ -367,17 +401,106 @@ export function Assistant({ service }: { service: ServiceItem }) {
     }
   }, [showGuide]);
 
-  const respond = (raw: string) => {
+  const read = (text: string, forcedLangCode?: string, onDone?: () => void) => {
+    if (typeof window === 'undefined' || !window.speechSynthesis) {
+      setStatus(
+        language === 'Hindi'
+          ? 'इस ब्राउज़र में ऑडियो उपलब्ध नहीं है।'
+          : language === 'Gujarati'
+          ? 'આ બ્રાઉઝરમાં ઑડિયો ઉપલબ્ધ નથી.'
+          : 'Audio playback is unavailable in this browser.'
+      );
+      onDone?.();
+      return;
+    }
+
+    try {
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.resume();
+    } catch {}
+
+    const targetLangCode = forcedLangCode || LANGUAGE_CODES[language] || 'en-IN';
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = targetLangCode;
+    u.rate = 0.95; // Natural conversational tempo
+    u.pitch = 1.0;
+
+    // Match best native voice (Hindi, Gujarati, or Indian English)
+    const voices = window.speechSynthesis.getVoices();
+    const matchedVoice = getBestVoice(voices.length ? voices : availableVoices, targetLangCode);
+    if (matchedVoice) {
+      u.voice = matchedVoice;
+    }
+
+    utteranceRef.current = u;
+    (window as any).__haqcheckUtterance = u; // Prevent GC in Chrome/Edge
+
+    u.onstart = () => {
+      setSpeaking(true);
+      setStatus(
+        targetLangCode.startsWith('hi')
+          ? 'उत्तर पढ़कर सुनाया जा रहा है (हिन्दी)…'
+          : targetLangCode.startsWith('gu')
+          ? 'જવાબ વાંચી રહ્યા છીએ (ગુજરાતી)…'
+          : 'Speaking aloud…'
+      );
+    };
+
+    u.onend = () => {
+      setSpeaking(false);
+      utteranceRef.current = null;
+      (window as any).__haqcheckUtterance = null;
+      setStatus(
+        language === 'Hindi'
+          ? 'तैयार हैं, अपना सवाल पूछें'
+          : language === 'Gujarati'
+          ? 'તૈયાર છીએ, તમારો પ્રશ્ન પૂછો'
+          : 'Ready when you are'
+      );
+      onDone?.();
+    };
+
+    u.onerror = () => {
+      setSpeaking(false);
+      utteranceRef.current = null;
+      (window as any).__haqcheckUtterance = null;
+      onDone?.();
+    };
+
+    // Small delay ensures previous cancel is cleared in Chromium audio thread
+    setTimeout(() => {
+      try {
+        window.speechSynthesis.resume();
+        window.speechSynthesis.speak(u);
+      } catch (err) {
+        console.error('Speech speak error:', err);
+        onDone?.();
+      }
+    }, 60);
+  };
+
+  const respond = (raw: string, fromVoice = true) => {
     const text = raw.trim();
     if (!text) return;
 
-    // Check if the user mentioned a specific service
+    // Immediately stop any ongoing speech (barge-in interruption)
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {}
+    setSpeaking(false);
+
+    // Auto-detect language from spoken or typed input (Hindi, Gujarati, English, Hinglish, Gujlish)
+    const queryLang = detectQueryLanguage(text, language);
+    if (queryLang !== language) {
+      setLanguage(queryLang);
+    }
+
+    // Check if user mentioned a specific service in Hindi, Gujarati, English, or Hinglish
     const mentionedService = SERVICES.find(s =>
-      terms[s.id]?.some(t => text.toLowerCase().includes(t)) ||
+      MULTILINGUAL_SERVICE_TERMS[s.id]?.some(t => text.toLowerCase().includes(t)) ||
       text.toLowerCase().includes(s.title.toLowerCase())
     );
 
-    // If a service was explicitly mentioned, switch to it; otherwise default to active service
     const target = mentionedService || active;
 
     if (mentionedService && mentionedService.id !== active.id) {
@@ -387,40 +510,47 @@ export function Assistant({ service }: { service: ServiceItem }) {
       window.history.replaceState(null, '', url.toString());
     }
 
-    let answer = '';
-    const lower = text.toLowerCase();
+    // Generate localized answer in the detected language (Hindi, Gujarati, or English)
+    const answer = buildLocalizedAnswer(target, text, queryLang);
+    const targetLangCode = LANGUAGE_CODES[queryLang] || 'en-IN';
 
-    // Intent detection
-    const isFeeQuery = /fee|cost|charge|price|kitna|paise|खर्च|फीस|રૂપિયા/i.test(lower);
-    const isProcessQuery = /apply|process|step|how|kaise|procedure|kese|કેવી રીતે|प्रक्रिया|पद्धति/i.test(lower);
-    const isPortalQuery = /portal|link|website|online|where|kahan|ક્યાં/i.test(lower);
-    const isDocQuery = /doc|proof|paper|kya chahiye|દસ્તાવેજ|दस्तावेज़|कागज़/i.test(lower);
-
-    if (isFeeQuery) {
-      answer = `For ${target.title}, the official fee is: ${target.fees} You can verify and complete the payment on ${target.portalDomain}.`;
-    } else if (isProcessQuery) {
-      answer = `To apply for ${target.title}, follow these steps: ` +
-        target.applicationProcess.map((s, i) => `${i + 1}. ${s.description}`).join(' ');
-    } else if (isPortalQuery) {
-      answer = `You can access the official portal for ${target.title} at ${target.portalUrl} (${target.portalDomain}).`;
-    } else if (isDocQuery) {
-      answer = `For ${target.title}, you need to prepare: ` +
-        target.requiredDocuments.map(d => `${d.name} (${d.details})`).join(', ') +
-        `. Confirm requirements on the official portal before applying.`;
-    } else {
-      // General overview or assistance question
-      answer = `For ${target.title}: ${target.description} You will need: ${target.requiredDocuments.map(d => d.name).join(', ')}. Official fee: ${target.fees}.`;
-    }
-
-    setMessages(m => [...m, { role: 'user', text }, { role: 'assistant', text: answer }]);
+    setMessages(m => [
+      ...m,
+      { role: 'user', text },
+      { role: 'assistant', text: answer, lang: targetLangCode }
+    ]);
     setInput('');
     setTranscript('');
-    setStatus('Your guidance is ready');
+    setStatus(
+      queryLang === 'Hindi'
+        ? 'मार्गदर्शन तैयार है'
+        : queryLang === 'Gujarati'
+        ? 'માર્ગદર્શન તૈયાર છે'
+        : 'Your guidance is ready'
+    );
+
+    // VOICE-FIRST: The assistant ALWAYS speaks every answer out loud!
+    setTimeout(() => {
+      read(answer, targetLangCode, () => {
+        // Continuous conversational loop: auto-open microphone after answering
+        if (supported && fromVoice) {
+          setTimeout(() => {
+            if (!session.current && !speaking) {
+              start();
+            }
+          }, 300);
+        }
+      });
+    }, 120);
   };
 
   replyRef.current = respond;
 
   const start = () => {
+    // If speaking, interrupt speech immediately and start listening!
+    if (speaking) {
+      stop();
+    }
     if (session.current) {
       stop();
       return;
@@ -430,16 +560,24 @@ export function Assistant({ service }: { service: ServiceItem }) {
       setStatus('Voice input is unavailable here. Use the keyboard below.');
       return;
     }
-    window.speechSynthesis?.cancel();
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {}
     setSpeaking(false);
     setTranscript('');
     setListening(true);
-    setStatus('Connecting to your microphone…');
+    setStatus(
+      language === 'Hindi'
+        ? 'माइक्रोफ़ोन चालू है… बोलिए'
+        : language === 'Gujarati'
+        ? 'માઇક્રોફોન ચાલુ છે… બોલો'
+        : 'Microphone on — speak your question…'
+    );
 
     let ended = false;
     const next = createVoiceSession({
       createRecognition: () => new Speech(),
-      language: language === 'Hindi' ? 'hi-IN' : language === 'Gujarati' ? 'gu-IN' : 'en-IN',
+      language: LANGUAGE_CODES[language] || 'en-IN',
       onTranscript: setTranscript,
       onStatus: setStatus,
       onClose: () => {
@@ -447,31 +585,9 @@ export function Assistant({ service }: { service: ServiceItem }) {
         session.current = null;
         setListening(false);
       },
-      onSubmit: t => replyRef.current(t)
+      onSubmit: t => replyRef.current(t, true)
     });
     session.current = ended ? null : next;
-  };
-
-  const read = (text: string) => {
-    stop();
-    if (!window.speechSynthesis) {
-      setStatus('Audio playback is unavailable in this browser.');
-      return;
-    }
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'en-IN';
-    utteranceRef.current = u;
-
-    u.onstart = () => {
-      setSpeaking(true);
-      setStatus('Reading the response');
-    };
-    u.onend = u.onerror = () => {
-      setSpeaking(false);
-      utteranceRef.current = null;
-      setStatus('Ready when you are');
-    };
-    window.speechSynthesis.speak(u);
   };
 
   const handleSelectService = (id: string) => {
@@ -481,17 +597,78 @@ export function Assistant({ service }: { service: ServiceItem }) {
       const url = new URL(window.location.href);
       url.searchParams.set('service', s.id);
       window.history.replaceState(null, '', url.toString());
+
+      // Speak service switch confirmation aloud
+      const switchMsg =
+        language === 'Hindi'
+          ? `${LOCALIZED_SERVICES.Hindi[s.id]?.title || s.title} चुना गया।`
+          : language === 'Gujarati'
+          ? `${LOCALIZED_SERVICES.Gujarati[s.id]?.title || s.title} પસંદ કર્યું.`
+          : `Switched to ${s.title}.`;
+
+      setMessages(m => [...m, { role: 'assistant', text: switchMsg, lang: LANGUAGE_CODES[language] }]);
+      read(switchMsg, LANGUAGE_CODES[language]);
     }
   };
+
+  const handleLanguageChange = (newLang: SupportedLanguage) => {
+    stop();
+    setLanguage(newLang);
+    const welcomeByLang: Record<SupportedLanguage, string> = {
+      English: 'Switched to English. How may I help you?',
+      Hindi: 'हिन्दी चुनी गई। मैं आपकी क्या सहायता कर सकता हूँ?',
+      Gujarati: 'ગુજરાતી પસંદ કરી. હું તમને કેવી રીતે મદદ કરી શકું?'
+    };
+    const msg = welcomeByLang[newLang];
+    setMessages(m => [...m, { role: 'assistant', text: msg, lang: LANGUAGE_CODES[newLang] }]);
+    read(msg, LANGUAGE_CODES[newLang], () => {
+      if (supported) {
+        start();
+      }
+    });
+  };
+
+  // Welcome greeting on arrival: "Hi sir, how may I help you?" and auto-arm listening
+  useEffect(() => {
+    if (!greetedRef.current) {
+      greetedRef.current = true;
+      const welcomeMsg = 'Hi sir, how may I help you?';
+      setMessages([
+        { role: 'assistant', text: welcomeMsg, lang: 'en-IN' }
+      ]);
+      const timer = setTimeout(() => {
+        read(welcomeMsg, 'en-IN', () => {
+          // After greeting completes, automatically start microphone
+          const Speech = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+          if (Speech && !session.current) {
+            start();
+          }
+        });
+      }, 300);
+      return () => clearTimeout(timer);
+    }
+  }, []);
+
+  const activeLocalized = LOCALIZED_SERVICES[language]?.[active.id] || LOCALIZED_SERVICES.English[active.id];
 
   return (
     <div className="wrap page assistant">
       <div className="breadcrumbs"><a href="/">Home</a><span>/</span>Assistant</div>
       <div className="guide-title">
         <div className="page-title">
-          <span className="eyebrow">A place to ask</span>
-          <h1>Let’s make it clearer.</h1>
-          <p>Tap the microphone. Ask your question. We’ll take it from there.</p>
+          <span className="eyebrow">
+            {language === 'Hindi' ? 'पूछने का स्थान' : language === 'Gujarati' ? 'પૂછવા માટેનું સ્થળ' : 'A place to ask'}
+          </span>
+          <h1>
+            {language === 'Hindi' ? 'आइये इसे आसान बनाएं।' : language === 'Gujarati' ? 'ચાલો તેને સરળ બનાવીએ.' : 'Let’s make it clearer.'}
+          </h1>
+          <p>
+            {language === 'Hindi'
+              ? 'माइक्रोफ़ोन दबाएं। अपना सवाल पूछें। हम आगे मार्गदर्शन करेंगे।'
+              : language === 'Gujarati'
+              ? 'માઇક્રોફોન દબાવો. તમારો પ્રશ્ન પૂછો. અમે માર્ગદર્શન આપીશું.'
+              : 'Tap the microphone. Ask your question. We’ll take it from there.'}
+          </p>
         </div>
         <button
           className="button secondary"
@@ -501,122 +678,205 @@ export function Assistant({ service }: { service: ServiceItem }) {
             setInput('');
             setTranscript('');
             setShowGuide(false);
-            setStatus('Ready when you are');
+            setStatus(
+              language === 'Hindi'
+                ? 'तैयार हैं, अपना सवाल पूछें'
+                : language === 'Gujarati'
+                ? 'તૈયાર છીએ, તમારો પ્રશ્ન પૂછો'
+                : 'Ready when you are'
+            );
           }}
         >
-          <RotateCcw size={16} />Start over
+          <RotateCcw size={16} />
+          {language === 'Hindi' ? 'फिर से शुरू करें' : language === 'Gujarati' ? 'ફરી શરૂ કરો' : 'Start over'}
         </button>
       </div>
 
-      <section className="voice-stage" aria-label="Voice controls">
-        <button
-          className={'big-mic ' + (listening ? 'recording' : '')}
-          aria-label={listening ? 'Cancel voice question' : 'Start voice input'}
-          aria-pressed={listening}
-          disabled={!supported}
-          onClick={start}
-        >
-          {listening ? <MicOff size={40} /> : <Mic size={40} />}
-        </button>
-        <div>
-          <h2>{listening ? 'I’m listening…' : 'Ask HaqCheck'}</h2>
-          <p role="status">{status}</p>
-          <small>5 seconds of silence turns the mic off and sends your question.</small>
-          {transcript && <p className="transcript" aria-live="polite">“{transcript}”</p>}
-          {listening && <button className="text-link" onClick={() => session.current?.submit()}>Send now</button>}
-          {speaking && <button className="text-link" onClick={stop}>Stop playback</button>}
-        </div>
-      </section>
-
       <div className="assistant-grid">
         <section className="conversation">
+          {/* Top Header with Language Switching */}
           <div className="conversation-header">
-            <span><AudioLines size={20} />HaqCheck assistant</span>
-            <label>
-              <span className="sr-only">Voice input language</span>
-              <select value={language} onChange={e => setLanguage(e.target.value)}>
-                <option>English</option>
-                <option value="Hindi">हिन्दी</option>
-                <option value="Gujarati">ગુજરાતી</option>
-              </select>
-            </label>
+            <span className="lang-header-title">
+              <Languages size={16} />
+              {language === 'Hindi' ? 'भाषा चुनें' : language === 'Gujarati' ? 'ભાષા પસંદ કરો' : 'Language'}
+            </span>
+            <div className="lang-pills">
+              <button
+                type="button"
+                className={'lang-pill ' + (language === 'Hindi' ? 'active' : '')}
+                onClick={() => handleLanguageChange('Hindi')}
+              >
+                🇮🇳 हिन्दी
+              </button>
+              <button
+                type="button"
+                className={'lang-pill ' + (language === 'Gujarati' ? 'active' : '')}
+                onClick={() => handleLanguageChange('Gujarati')}
+              >
+                🇮🇳 ગુજરાતી
+              </button>
+              <button
+                type="button"
+                className={'lang-pill ' + (language === 'English' ? 'active' : '')}
+                onClick={() => handleLanguageChange('English')}
+              >
+                🇬🇧 English
+              </button>
+            </div>
           </div>
 
+          {/* Conversation Chat History */}
           <div className="messages" role="log" aria-live="polite">
             {messages.length ? (
               messages.map((m, i) => (
                 <article className={'message ' + m.role} key={i}>
-                  <span>{m.role === 'user' ? 'You' : 'HaqCheck'}</span>
+                  <span>{m.role === 'user' ? (language === 'Hindi' ? 'आप' : language === 'Gujarati' ? 'તમે' : 'You') : 'HaqCheck'}</span>
                   <p>{m.text}</p>
                   {m.role === 'assistant' && (
-                    <button className="read-button" onClick={() => read(m.text)}>
-                      <Volume2 size={15} />Read aloud
+                    <button className="read-button" onClick={() => read(m.text, m.lang)}>
+                      <Volume2 size={15} />
+                      {m.lang === 'hi-IN' ? 'सुनें (हिन्दी)' : m.lang === 'gu-IN' ? 'સાંભળો (ગુજરાતી)' : 'Read aloud'}
                     </button>
                   )}
                 </article>
               ))
             ) : (
               <div className="welcome">
-                <h2>What’s on your mind?</h2>
-                <p>Ask about documents, application steps, or where to apply.</p>
+                <h2>
+                  {language === 'Hindi' ? 'आपके मन में क्या सवाल है?' : language === 'Gujarati' ? 'તમારા મનમાં શું પ્રશ્ન છે?' : 'What’s on your mind?'}
+                </h2>
+                <p>
+                  {language === 'Hindi'
+                    ? 'दस्तावेज़, आवेदन प्रक्रिया या आधिकारिक पोर्टल के बारे में पूछें।'
+                    : language === 'Gujarati'
+                    ? 'દસ્તાવેજો, અરજી પ્રક્રિયા અથવા પોર્ટલ વિશે પૂછો.'
+                    : 'Ask about documents, application steps, or where to apply.'}
+                </p>
                 <div className="suggestions">
-                  {[
-                    `What documents do I need for ${active.title.toLowerCase()}?`,
-                    `How do I apply for ${active.title.toLowerCase()}?`,
-                    `What are the fees for ${active.title.toLowerCase()}?`
-                  ].map(q => (
-                    <button key={q} onClick={() => { stop(); respond(q); }}>{q}</button>
+                  {getLocalizedSuggestions(active, language).map(q => (
+                    <button key={q} onClick={() => { stop(); respond(q, true); }}>{q}</button>
                   ))}
                 </div>
               </div>
             )}
+            <div ref={messagesEndRef} />
           </div>
 
-          <div className="composer">
-            <details open={!supported || undefined}>
-              <summary>Prefer to type? Use your keyboard</summary>
-              <form onSubmit={e => { e.preventDefault(); stop(); respond(input); }}>
+          {/* Centered Voice Console & Integrated Keyboard Input */}
+          <div className="assistant-interaction-hub" aria-label="Voice and text input">
+            {/* Center Mic Area */}
+            <div className="center-mic-section">
+              <button
+                type="button"
+                className={'console-mic ' + (listening ? 'recording' : '') + (speaking ? 'speaking-pulse' : '')}
+                aria-label={listening ? 'Cancel voice input' : 'Start voice input'}
+                aria-pressed={listening}
+                disabled={!supported}
+                onClick={start}
+              >
+                {listening ? <MicOff size={32} /> : <Mic size={32} />}
+              </button>
+
+              <div className="center-status-info">
+                <h3>
+                  {listening
+                    ? (language === 'Hindi' ? 'सुन रहे हैं… बोलिए' : language === 'Gujarati' ? 'સાંભળી રહ્યા છીએ… બોલો' : 'Listening — speak now…')
+                    : speaking
+                    ? (language === 'Hindi' ? 'उत्तर पढ़कर सुनाया जा रहा है…' : language === 'Gujarati' ? 'જવાબ વાંચી રહ્યા છીએ…' : 'Speaking answer aloud…')
+                    : (language === 'Hindi' ? 'बोलने के लिए माइक दबाएं' : language === 'Gujarati' ? 'બોલવા માટે માઇક દબાવો' : 'Tap mic to speak')}
+                </h3>
+                <p role="status">{status}</p>
+                {transcript && <p className="live-transcript" aria-live="polite">“{transcript}”</p>}
+              </div>
+
+              {(listening || speaking) && (
+                <div className="center-mic-actions">
+                  {listening && (
+                    <button type="button" className="button primary sm" onClick={() => session.current?.submit()}>
+                      {language === 'Hindi' ? 'अभी भेजें' : language === 'Gujarati' ? 'હમણાં મોકલો' : 'Send now'}
+                    </button>
+                  )}
+                  {speaking && (
+                    <button
+                      type="button"
+                      className="button primary sm"
+                      onClick={() => { stop(); start(); }}
+                    >
+                      ✋ {language === 'Hindi' ? 'बीच में रोकें' : language === 'Gujarati' ? 'વચ્ચે અટકાવો' : 'Interrupt'}
+                    </button>
+                  )}
+                  {speaking && (
+                    <button type="button" className="text-link" style={{ fontSize: '13px' }} onClick={stop}>
+                      {language === 'Hindi' ? 'बंद करें' : language === 'Gujarati' ? 'બંધ કરો' : 'Stop'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Seamless Keyboard Composer */}
+            <div className="composer">
+              <form onSubmit={e => { e.preventDefault(); stop(); respond(input, false); }}>
                 <label className="sr-only" htmlFor="question">Your question</label>
                 <input
                   id="question"
                   value={input}
                   onChange={e => setInput(e.target.value)}
                   maxLength={1000}
-                  placeholder="Type your question…"
+                  placeholder={
+                    language === 'Hindi'
+                      ? 'या कीबोर्ड से अपना सवाल टाइप करें…'
+                      : language === 'Gujarati'
+                      ? 'અથવા કીબોર્ડથી તમારો પ્રશ્ન ટાઇપ કરો…'
+                      : 'Or type your question using keyboard…'
+                  }
                 />
                 <button aria-label="Send question" disabled={!input.trim()}><Send size={18} /></button>
               </form>
-            </details>
-            <small>
-              {supported
-                ? 'Your browser may process audio using its speech service.'
-                : 'Voice input is unavailable in this browser. Use your keyboard.'} Responses are in English.
-            </small>
+              <div className="composer-hints">
+                <small>
+                  {supported
+                    ? (language === 'Hindi' ? 'वॉइस और कीबोर्ड दोनों समर्थित हैं। हिन्दी, ગુજરાતી, English स्वतः पहचानी जाती हैं।' : language === 'Gujarati' ? 'વોઇસ અને કીબોર્ડ બંને ઉપલબ્ધ છે. ગુજરાતી, हिन्दी, English આપમેળે ઓળખાય છે.' : 'Both voice and keyboard supported. Hindi, Gujarati, English automatically detected.')
+                    : (language === 'Hindi' ? 'इस ब्राउज़र में वॉइस इनपुट उपलब्ध नहीं है। कीबोर्ड का उपयोग करें।' : 'Voice input unavailable in this browser. Please use keyboard.')}
+                </small>
+              </div>
+            </div>
           </div>
         </section>
 
         <aside>
-          <span className="eyebrow">Alongside your conversation</span>
-          <h2 className="aside-title">Your service at a glance</h2>
-          <label className="select-label" htmlFor="service">Choose a service</label>
+          <span className="eyebrow">
+            {language === 'Hindi' ? 'आपकी बातचीत के साथ' : language === 'Gujarati' ? 'તમારી વાતચીત સાથે' : 'Alongside your conversation'}
+          </span>
+          <h2 className="aside-title">
+            {language === 'Hindi' ? 'सेवा का संक्षिप्त विवरण' : language === 'Gujarati' ? 'સેવાની ઝાંખી' : 'Your service at a glance'}
+          </h2>
+          <label className="select-label" htmlFor="service">
+            {language === 'Hindi' ? 'सेवा चुनें' : language === 'Gujarati' ? 'સેવા પસંદ કરો' : 'Choose a service'}
+          </label>
           <select
             className="service-select"
             id="service"
             value={active.id}
             onChange={e => handleSelectService(e.target.value)}
           >
-            {SERVICES.map(s => (
-              <option key={s.id} value={s.id}>{s.title}</option>
-            ))}
+            {SERVICES.map(s => {
+              const loc = LOCALIZED_SERVICES[language]?.[s.id];
+              return (
+                <option key={s.id} value={s.id}>
+                  {loc ? loc.title : s.title}
+                </option>
+              );
+            })}
           </select>
 
           <div className="portal">
             <FileCheck2 size={28} />
-            <h3>{active.title}</h3>
+            <h3>{activeLocalized.title}</h3>
             <p>{active.description}</p>
             <ul>
-              {active.requiredDocuments.map(d => (
-                <li key={d.name}>{d.name}</li>
+              {activeLocalized.documents.map(d => (
+                <li key={d.name}><strong>{d.name}</strong>: {d.details}</li>
               ))}
             </ul>
             <button
@@ -625,13 +885,21 @@ export function Assistant({ service }: { service: ServiceItem }) {
               aria-controls="documents"
               onClick={() => setShowGuide(!showGuide)}
             >
-              {showGuide ? 'Hide complete guide' : 'Open complete guide'}
+              {showGuide
+                ? (language === 'Hindi' ? 'पूर्ण गाइड छिपाएं' : language === 'Gujarati' ? 'સંપૂર્ણ માર્ગદર્શિકા છુપાવો' : 'Hide complete guide')
+                : (language === 'Hindi' ? 'पूर्ण गाइड देखें' : language === 'Gujarati' ? 'સંપૂર્ણ માર્ગદર્શિકા જુઓ' : 'Open complete guide')}
             </button>
           </div>
 
           <div className="notice">
             <ShieldCheck size={19} />
-            <p>No identity numbers or documents needed. This assistant uses the service directory, not live government records.</p>
+            <p>
+              {language === 'Hindi'
+                ? 'किसी पहचान संख्या या दस्तावेज़ अपलोड की आवश्यकता नहीं है। यह स्थानीय नागरिक सेवा निर्देशिका है।'
+                : language === 'Gujarati'
+                ? 'કોઈ ઓળખ નંબર કે દસ્તાવેજ અપલોડ કરવાની જરૂર નથી. આ સત્તાવાર સરકારી રેકોર્ડ નથી.'
+                : 'No identity numbers or documents needed. This assistant uses the service directory, not live government records.'}
+            </p>
           </div>
         </aside>
       </div>
