@@ -427,6 +427,8 @@ export function Assistant({ service }: { service: ServiceItem }) {
     };
   }, []);
 
+  const speechSessionIdRef = useRef<number>(0);
+
   const clearAllTimers = () => {
     if (speakTimeoutRef.current) {
       clearTimeout(speakTimeoutRef.current);
@@ -438,18 +440,23 @@ export function Assistant({ service }: { service: ServiceItem }) {
     }
   };
 
-  const stop = () => {
-    cancelledRef.current = true;
+  const stopSpeech = () => {
+    speechSessionIdRef.current++;
     clearAllTimers();
-    session.current?.cancel();
-    session.current = null;
     try {
       window.speechSynthesis?.cancel();
     } catch {}
     utteranceRef.current = null;
     (window as any).__haqcheckUtterance = null;
-    setListening(false);
     setSpeaking(false);
+  };
+
+  const stop = () => {
+    cancelledRef.current = true;
+    stopSpeech();
+    session.current?.cancel();
+    session.current = null;
+    setListening(false);
   };
 
   useEffect(() => {
@@ -492,6 +499,10 @@ export function Assistant({ service }: { service: ServiceItem }) {
       return;
     }
 
+    // Advance session ID to immediately supersede/cancel any previous playback sequence
+    speechSessionIdRef.current++;
+    const mySpeechSessionId = speechSessionIdRef.current;
+
     try {
       window.speechSynthesis.cancel();
       window.speechSynthesis.resume();
@@ -515,7 +526,11 @@ export function Assistant({ service }: { service: ServiceItem }) {
     let chunkIndex = 0;
 
     const playNextChunk = () => {
-      if (cancelledRef.current || chunkIndex >= chunks.length) {
+      // If speech was interrupted, cancelled, or superseded by a newer session:
+      if (speechSessionIdRef.current !== mySpeechSessionId || cancelledRef.current) {
+        return; // DEAD STOP
+      }
+      if (chunkIndex >= chunks.length) {
         setSpeaking(false);
         utteranceRef.current = null;
         (window as any).__haqcheckUtterance = null;
@@ -563,6 +578,7 @@ export function Assistant({ service }: { service: ServiceItem }) {
       (window as any).__haqcheckUtterance = u; // Prevent GC in Chrome/Edge
 
       u.onstart = () => {
+        if (speechSessionIdRef.current !== mySpeechSessionId) return;
         setSpeaking(true);
         setStatus(
           targetLangCode.startsWith('hi')
@@ -574,20 +590,24 @@ export function Assistant({ service }: { service: ServiceItem }) {
       };
 
       u.onend = () => {
-        if (!cancelledRef.current) {
+        if (speechSessionIdRef.current === mySpeechSessionId && !cancelledRef.current) {
           playNextChunk();
         }
       };
 
-      u.onerror = (err) => {
+      u.onerror = (err: any) => {
         console.warn('SpeechSynthesis chunk notice:', err);
-        if (!cancelledRef.current && chunkIndex < chunks.length) {
-          playNextChunk();
-        } else {
-          setSpeaking(false);
-          utteranceRef.current = null;
-          (window as any).__haqcheckUtterance = null;
-          onDone?.();
+        if (speechSessionIdRef.current === mySpeechSessionId && !cancelledRef.current) {
+          if (err?.error !== 'canceled' && err?.error !== 'interrupted' && chunkIndex < chunks.length) {
+            playNextChunk();
+          } else {
+            setSpeaking(false);
+            utteranceRef.current = null;
+            (window as any).__haqcheckUtterance = null;
+            if (err?.error !== 'canceled' && err?.error !== 'interrupted') {
+              onDone?.();
+            }
+          }
         }
       };
 
@@ -598,7 +618,7 @@ export function Assistant({ service }: { service: ServiceItem }) {
         window.speechSynthesis.speak(u);
       } catch (err) {
         console.error('Speech speak error:', err);
-        if (!cancelledRef.current && chunkIndex < chunks.length) {
+        if (speechSessionIdRef.current === mySpeechSessionId && !cancelledRef.current && chunkIndex < chunks.length) {
           playNextChunk();
         } else {
           onDone?.();
@@ -606,11 +626,10 @@ export function Assistant({ service }: { service: ServiceItem }) {
       }
     };
 
-    // Small delay ensures previous cancel is cleared in Chromium audio thread
     speakTimeoutRef.current = setTimeout(() => {
-      if (cancelledRef.current) return;
+      if (speechSessionIdRef.current !== mySpeechSessionId || cancelledRef.current) return;
       playNextChunk();
-    }, 60);
+    }, 50);
   };
 
   const respond = (raw: string, fromVoice = true) => {
@@ -619,12 +638,7 @@ export function Assistant({ service }: { service: ServiceItem }) {
 
     cancelledRef.current = false;
     clearAllTimers();
-
-    // Immediately stop any ongoing speech (barge-in interruption)
-    try {
-      window.speechSynthesis?.cancel();
-    } catch {}
-    setSpeaking(false);
+    stopSpeech(); // Instantly stops and invalidates any ongoing speech chunks
 
     // Auto-detect language from spoken or typed input (Hindi, Gujarati, English, Hinglish, Gujlish)
     const queryLang = detectQueryLanguage(text, language);
@@ -696,23 +710,39 @@ export function Assistant({ service }: { service: ServiceItem }) {
   replyRef.current = respond;
 
   const start = () => {
-    cancelledRef.current = false;
-    clearAllTimers();
-
-    // If speaking, interrupt speech immediately and start listening!
+    // 1. If currently speaking: interrupt speech immediately and start listening for user input
     if (speaking) {
-      stop();
-      cancelledRef.current = false;
-    }
-    if (session.current) {
-      stop();
+      stopSpeech();
+      if (session.current) {
+        session.current.cancel();
+        session.current = null;
+      }
+    } else if (session.current) {
+      // 2. If already listening and user clicked the mic: cancel/stop listening
+      session.current.cancel();
+      session.current = null;
+      setListening(false);
+      setStatus(
+        language === 'Hindi'
+          ? 'तैयार हैं, अपना सवाल पूछें'
+          : language === 'Gujarati'
+          ? 'તૈયાર છીએ, તમારો પ્રશ્ન પૂછો'
+          : 'Ready when you are'
+      );
       return;
     }
+
+    // 3. Start microphone recording cleanly
+    cancelledRef.current = false;
+    clearAllTimers();
+    stopSpeech();
+
     const Speech = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!Speech) {
       setStatus('Voice input is unavailable here. Use the keyboard below.');
       return;
     }
+
     try {
       window.speechSynthesis?.cancel();
     } catch {}
