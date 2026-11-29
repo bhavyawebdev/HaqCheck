@@ -762,84 +762,99 @@ export function Assistant({ service }: { service: ServiceItem }) {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Centered Voice Console & Integrated Keyboard Input */}
-          <div className="assistant-interaction-hub" aria-label="Voice and text input">
-            {/* Center Mic Area */}
-            <div className="center-mic-section">
+          {/* Unified Voice & Keyboard Bottom Bar */}
+          <div className="chat-bottom-bar" aria-label="Input controls">
+            {/* Live Voice Status Pill / Transcript */}
+            {(listening || speaking || transcript) && (
+              <div className="voice-floating-status">
+                <span className={'status-indicator ' + (listening ? 'listening' : 'speaking')}></span>
+                <span className="status-text">
+                  {transcript
+                    ? `“${transcript}”`
+                    : listening
+                    ? (language === 'Hindi' ? 'सुन रहे हैं… बोलिए' : language === 'Gujarati' ? 'સાંભળી રહ્યા છીએ… બોલો' : 'Listening… speak your question')
+                    : (language === 'Hindi' ? 'उत्तर पढ़कर सुना रहे हैं…' : language === 'Gujarati' ? 'જવાબ વાંચી રહ્યા છીએ…' : 'Speaking answer aloud…')}
+                </span>
+                {listening && (
+                  <button type="button" className="btn-status-action" onClick={() => session.current?.submit()}>
+                    {language === 'Hindi' ? 'भेजें' : language === 'Gujarati' ? 'મોકલો' : 'Send'}
+                  </button>
+                )}
+                {speaking && (
+                  <button type="button" className="btn-status-action" onClick={() => { stop(); start(); }}>
+                    ✋ {language === 'Hindi' ? 'रोकें' : language === 'Gujarati' ? 'અટકાવો' : 'Interrupt'}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Combined Chat Input Row: Left Action / Info + Input + Center Mic + Send Button */}
+            <form
+              className="chat-input-row"
+              onSubmit={e => {
+                e.preventDefault();
+                if (input.trim()) {
+                  stop();
+                  respond(input, false);
+                }
+              }}
+            >
+              <input
+                id="question"
+                className="chat-text-input"
+                value={input}
+                onChange={e => setInput(e.target.value)}
+                maxLength={1000}
+                placeholder={
+                  listening
+                    ? (language === 'Hindi' ? 'सुन रहे हैं… बोलिए' : language === 'Gujarati' ? 'સાંભળી રહ્યા છીએ… બોલો' : 'Listening… speak now')
+                    : (language === 'Hindi'
+                    ? 'टाइप करें या माइक दबाकर बोलें…'
+                    : language === 'Gujarati'
+                    ? 'ટાઇપ કરો અથવા માઇક દબાવો…'
+                    : 'Type question or tap center mic to speak…')
+                }
+              />
+
+              {/* Centered Prominent Speaker / Mic Button */}
+              <div className="center-mic-wrapper">
+                <button
+                  type="button"
+                  className={'chat-mic-btn ' + (listening ? 'recording' : '') + (speaking ? 'speaking-pulse' : '')}
+                  aria-label={listening ? 'Cancel voice input' : 'Start voice input'}
+                  aria-pressed={listening}
+                  disabled={!supported}
+                  onClick={start}
+                  title={listening ? 'Stop listening' : speaking ? 'Speaking answer aloud' : 'Tap to speak'}
+                >
+                  {listening ? <MicOff size={22} /> : speaking ? <Volume2 size={22} /> : <Mic size={22} />}
+                </button>
+              </div>
+
+              {/* Submit Button */}
               <button
-                type="button"
-                className={'console-mic ' + (listening ? 'recording' : '') + (speaking ? 'speaking-pulse' : '')}
-                aria-label={listening ? 'Cancel voice input' : 'Start voice input'}
-                aria-pressed={listening}
-                disabled={!supported}
-                onClick={start}
+                type="submit"
+                className="chat-send-btn"
+                aria-label="Send question"
+                disabled={!input.trim()}
+                title="Send typed question"
               >
-                {listening ? <MicOff size={32} /> : <Mic size={32} />}
+                <Send size={18} />
               </button>
+            </form>
 
-              <div className="center-status-info">
-                <h3>
-                  {listening
-                    ? (language === 'Hindi' ? 'सुन रहे हैं… बोलिए' : language === 'Gujarati' ? 'સાંભળી રહ્યા છીએ… બોલો' : 'Listening — speak now…')
-                    : speaking
-                    ? (language === 'Hindi' ? 'उत्तर पढ़कर सुनाया जा रहा है…' : language === 'Gujarati' ? 'જવાબ વાંચી રહ્યા છીએ…' : 'Speaking answer aloud…')
-                    : (language === 'Hindi' ? 'बोलने के लिए माइक दबाएं' : language === 'Gujarati' ? 'બોલવા માટે માઇક દબાવો' : 'Tap mic to speak')}
-                </h3>
-                <p role="status">{status}</p>
-                {transcript && <p className="live-transcript" aria-live="polite">“{transcript}”</p>}
-              </div>
-
-              {(listening || speaking) && (
-                <div className="center-mic-actions">
-                  {listening && (
-                    <button type="button" className="button primary sm" onClick={() => session.current?.submit()}>
-                      {language === 'Hindi' ? 'अभी भेजें' : language === 'Gujarati' ? 'હમણાં મોકલો' : 'Send now'}
-                    </button>
-                  )}
-                  {speaking && (
-                    <button
-                      type="button"
-                      className="button primary sm"
-                      onClick={() => { stop(); start(); }}
-                    >
-                      ✋ {language === 'Hindi' ? 'बीच में रोकें' : language === 'Gujarati' ? 'વચ્ચે અટકાવો' : 'Interrupt'}
-                    </button>
-                  )}
-                  {speaking && (
-                    <button type="button" className="text-link" style={{ fontSize: '13px' }} onClick={stop}>
-                      {language === 'Hindi' ? 'बंद करें' : language === 'Gujarati' ? 'બંધ કરો' : 'Stop'}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Seamless Keyboard Composer */}
-            <div className="composer">
-              <form onSubmit={e => { e.preventDefault(); stop(); respond(input, false); }}>
-                <label className="sr-only" htmlFor="question">Your question</label>
-                <input
-                  id="question"
-                  value={input}
-                  onChange={e => setInput(e.target.value)}
-                  maxLength={1000}
-                  placeholder={
-                    language === 'Hindi'
-                      ? 'या कीबोर्ड से अपना सवाल टाइप करें…'
+            <div className="chat-bar-hints">
+              <small>
+                {supported
+                  ? (language === 'Hindi'
+                      ? '🎙️ बोलें या ⌨️ टाइप करें। हिन्दी, ગુજરાતી, English स्वतः पहचानी जाती हैं।'
                       : language === 'Gujarati'
-                      ? 'અથવા કીબોર્ડથી તમારો પ્રશ્ન ટાઇપ કરો…'
-                      : 'Or type your question using keyboard…'
-                  }
-                />
-                <button aria-label="Send question" disabled={!input.trim()}><Send size={18} /></button>
-              </form>
-              <div className="composer-hints">
-                <small>
-                  {supported
-                    ? (language === 'Hindi' ? 'वॉइस और कीबोर्ड दोनों समर्थित हैं। हिन्दी, ગુજરાતી, English स्वतः पहचानी जाती हैं।' : language === 'Gujarati' ? 'વોઇસ અને કીબોર્ડ બંને ઉપલબ્ધ છે. ગુજરાતી, हिन्दी, English આપમેળે ઓળખાય છે.' : 'Both voice and keyboard supported. Hindi, Gujarati, English automatically detected.')
-                    : (language === 'Hindi' ? 'इस ब्राउज़र में वॉइस इनपुट उपलब्ध नहीं है। कीबोर्ड का उपयोग करें।' : 'Voice input unavailable in this browser. Please use keyboard.')}
-                </small>
-              </div>
+                      ? '🎙️ બોલો અથવા ⌨️ ટાઇપ કરો. ગુજરાતી, हिन्दी, English આપમેળે ઓળખાય છે.'
+                      : '🎙️ Speak or ⌨️ type. Hindi, Gujarati, English automatically detected.')
+                  : (language === 'Hindi'
+                      ? 'इस ब्राउज़र में वॉइस उपलब्ध नहीं है। कीबोर्ड का उपयोग करें।'
+                      : 'Voice unavailable in this browser. Please use keyboard.')}
+              </small>
             </div>
           </div>
         </section>
