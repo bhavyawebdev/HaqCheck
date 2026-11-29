@@ -1,0 +1,177 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createInitialConversationState,
+  processConversationTurn,
+  detectAffirmative,
+  detectNegative,
+  detectSupportedServiceRequest,
+  isUnsupportedServiceRequest
+} from '../src/lib/conversationStateMachine.ts';
+
+const mockAadhaarService = {
+  id: 'aadhaar-address-update',
+  title: 'Aadhaar Address Update',
+  category: 'Identity',
+  summary: 'Update your address in Aadhaar records',
+  requiredDocuments: [
+    { name: 'Electricity Bill', details: 'Under 3 months old in applicant name', isPrimary: true },
+    { name: 'Bank Passbook / Statement', details: 'With photo and stamp' }
+  ],
+  applicationProcess: [
+    { step: 1, description: 'Login to myAadhaar' },
+    { step: 2, description: 'Submit address proof' },
+    { step: 3, description: 'Pay Rs 50 fee' }
+  ]
+};
+
+const mockRationService = {
+  id: 'ration-card-update',
+  title: 'Ration Card Application',
+  category: 'Food & Civil Supplies',
+  summary: 'Apply for family ration card',
+  requiredDocuments: [
+    { name: 'Family Photograph', details: 'Passport size', isPrimary: true },
+    { name: 'Income Certificate', details: 'From Tahsildar' }
+  ],
+  applicationProcess: [
+    { step: 1, description: 'Submit online form' },
+    { step: 2, description: 'Verification by Food Inspector' }
+  ]
+};
+
+test('Affirmative and negative detection works across English, Hindi, and Gujarati', () => {
+  // English
+  assert.equal(detectAffirmative('yes I have it'), true);
+  assert.equal(detectAffirmative('yep sure'), true);
+  assert.equal(detectNegative('no I do not have'), true);
+  assert.equal(detectNegative('nope'), true);
+
+  // Hindi & Hinglish
+  assert.equal(detectAffirmative('हाँ मेरे पास बिजली का बिल है'), true);
+  assert.equal(detectAffirmative('ha bhai mere naam par hai'), true);
+  assert.equal(detectAffirmative('haanji hai'), true);
+  assert.equal(detectNegative('नहीं मेरे पास नहीं है'), true);
+  assert.equal(detectNegative('nahi bhai koi bill nahi hai'), true);
+  assert.equal(detectNegative('naa'), false); // 'na' with word boundary
+  assert.equal(detectNegative('na mere paas nahi'), true);
+
+  // Gujarati & Gujlish
+  assert.equal(detectAffirmative('હા મારી પાસે લાઇટ બિલ છે'), true);
+  assert.equal(detectAffirmative('ha chhe'), true);
+  assert.equal(detectNegative('ના મારી પાસે નથી'), true);
+  assert.equal(detectNegative('nathi bhai'), true);
+});
+
+test('Aadhaar Journey A: Citizen with own proof and mobile OTP completes online myAadhaar flow', () => {
+  let state = createInitialConversationState('aadhaar-address-update', 'English');
+  assert.equal(state.stage, 'initial');
+
+  // Turn 1: Initial query
+  let result = processConversationTurn(state, 'I want to update my Aadhaar address', mockAadhaarService, 'English');
+  assert.equal(result.nextState.stage, 'asking-own-proof');
+  assert.match(result.replyText, /own name/i);
+
+  // Turn 2: User confirms own proof
+  state = result.nextState;
+  result = processConversationTurn(state, 'Yes, I have an electricity bill in my own name', mockAadhaarService, 'English');
+  assert.equal(result.nextState.stage, 'asking-mobile-link');
+  assert.equal(result.nextState.circumstances.hasOwnProof, true);
+  assert.match(result.replyText, /linked/i);
+
+  // Turn 3: User confirms mobile is linked
+  state = result.nextState;
+  result = processConversationTurn(state, 'Yes, my mobile number is active and linked to Aadhaar', mockAadhaarService, 'English');
+  assert.equal(result.nextState.stage, 'completed');
+  assert.equal(result.nextState.circumstances.isMobileLinked, true);
+  assert.ok(result.nextState.personalizedDocuments.length > 0);
+  assert.match(result.replyText, /myAadhaar/i);
+  assert.match(result.replyText, /50/);
+
+  // Verify documents tagged properly
+  const primaryDoc = result.nextState.personalizedDocuments.find(d => d.id === 'address-proof');
+  assert.ok(primaryDoc, 'Should have personal address proof in checklist');
+  assert.equal(primaryDoc.status, 'available');
+});
+
+test('Aadhaar Journey B (HoF): Citizen without own proof uses Head of Family consent flow', () => {
+  let state = createInitialConversationState('aadhaar-address-update', 'Hindi');
+
+  // Turn 1: Asking own proof
+  let result = processConversationTurn(state, 'मुझे आधार का पता बदलना है', mockAadhaarService, 'Hindi');
+  assert.equal(result.nextState.stage, 'asking-own-proof');
+
+  // Turn 2: Citizen replies no own proof
+  state = result.nextState;
+  result = processConversationTurn(state, 'नहीं मेरे नाम पर कोई बिल नहीं है', mockAadhaarService, 'Hindi');
+  assert.equal(result.nextState.stage, 'asking-head-consent');
+  assert.equal(result.nextState.circumstances.hasOwnProof, false);
+  assert.match(result.replyText, /परिवार के मुखिया|Head of Family/i);
+
+  // Turn 3: Citizen replies yes to HoF consent
+  state = result.nextState;
+  result = processConversationTurn(state, 'हाँ परिवार के मुखिया की सहमति मिल जाएगी', mockAadhaarService, 'Hindi');
+  assert.equal(result.nextState.stage, 'completed');
+  assert.ok(result.nextState.personalizedDocuments.length > 0);
+  assert.match(result.replyText, /Head of Family/i);
+
+  // Checklist includes Proof of Relationship (PoR)
+  const porDoc = result.nextState.personalizedDocuments.find(d => d.id === 'relationship-doc');
+  assert.ok(porDoc, 'Must require Proof of Relationship');
+  assert.equal(porDoc.status, 'conditional');
+});
+
+test('Aadhaar Journey B Fallback: Citizen without own proof or HoF uses UIDAI Standard Certificate', () => {
+  let state = createInitialConversationState('aadhaar-address-update', 'English');
+
+  // Turn 1
+  let result = processConversationTurn(state, 'Need address update', mockAadhaarService, 'English');
+  // Turn 2: No own proof
+  state = result.nextState;
+  result = processConversationTurn(state, 'No, I have no bills or documents in my name', mockAadhaarService, 'English');
+  assert.equal(result.nextState.stage, 'asking-head-consent');
+
+  // Turn 3: No family / HoF available either
+  state = result.nextState;
+  result = processConversationTurn(state, 'No, I live alone as a tenant without family here', mockAadhaarService, 'English');
+
+  assert.equal(result.nextState.stage, 'completed');
+  assert.match(result.replyText, /Standard Certificate/i);
+
+  const certDoc = result.nextState.personalizedDocuments.find(d => d.id === 'standard-cert');
+  assert.ok(certDoc, 'Must include UIDAI Standard Certificate in checklist');
+  assert.equal(certDoc.status, 'missing');
+});
+
+test('Unsupported query handling recognizes out-of-scope requests and explains supported services', () => {
+  let state = createInitialConversationState('aadhaar-address-update', 'English');
+
+  // Check query detection helper
+  assert.equal(isUnsupportedServiceRequest('I want to apply for a new passport urgently'), true);
+  assert.equal(isUnsupportedServiceRequest('How to get a driving licence in Delhi?'), true);
+  assert.equal(isUnsupportedServiceRequest('Can I apply for PAN card?'), true);
+
+  // Assistant turn
+  let result = processConversationTurn(state, 'I need help with my international passport renewal', mockAadhaarService, 'English');
+  assert.match(result.replyText, /supports Aadhaar address updates/i);
+  assert.match(result.replyText, /Ration card/i);
+  assert.equal(result.nextState.stage, 'clarifying');
+  assert.equal(result.isClarification, true);
+});
+
+test('Service switching recognizes another supported service mid-conversation', () => {
+  let state = createInitialConversationState('aadhaar-address-update', 'English');
+  assert.equal(detectSupportedServiceRequest('Can you tell me about the Ration card?'), 'ration-card-update');
+
+  let result = processConversationTurn(state, 'Actually, I want to know about ration card', mockRationService, 'English');
+  assert.equal(result.nextState.serviceId, 'ration-card-update');
+  assert.match(result.replyText, /Ration/i);
+});
+
+test('Start over resets conversation state cleanly', () => {
+  const fresh = createInitialConversationState('aadhaar-address-update', 'Gujarati');
+  assert.equal(fresh.stage, 'initial');
+  assert.equal(fresh.language, 'Gujarati');
+  assert.deepEqual(fresh.answeredQuestions, {});
+  assert.equal(fresh.circumstances.hasOwnProof, undefined);
+});

@@ -34,6 +34,11 @@ import {
   LOCALIZED_SERVICES,
   MULTILINGUAL_SERVICE_TERMS
 } from './lib/multilingualAssistant';
+import {
+  ConversationState,
+  createInitialConversationState,
+  processConversationTurn
+} from './lib/conversationStateMachine';
 
 const icons = { aadhaar: CreditCard, ncl: Award, birth: FileText, ration: Users, electricity: Zap };
 const categories = { aadhaar: 'Identity', ncl: 'Certificates', birth: 'Certificates', ration: 'Household', electricity: 'Household' };
@@ -167,7 +172,9 @@ export function Directory() {
               <h2>{s.title}</h2>
               <p>{s.description}</p>
               <span className="metadata">{s.requiredDocuments.length} checklist items · Official portal link</span>
-              <a className="text-link" href={guideUrl(s)}>View {s.title.toLowerCase()} guide</a>
+              <a className="text-link" href={'/assistant?service=' + s.id}>
+                Start voice guidance
+              </a>
             </article>
           );
         })}
@@ -195,10 +202,29 @@ export function Directory() {
 }
 
 export function Guide({ service, embedded = false }: { service: ServiceItem; embedded?: boolean }) {
+  // Load personalized documents from voice conversation if available
+  const [personalizedState, setPersonalizedState] = useState<{ docs: any[]; nextSteps: string[] } | null>(() => {
+    try {
+      const raw = sessionStorage.getItem('personalized:' + service.id);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const activeDocList = personalizedState?.docs && personalizedState.docs.length > 0
+    ? personalizedState.docs
+    : service.requiredDocuments.map((d, i) => ({
+        id: `${service.id}-${i}`,
+        name: d.name,
+        details: d.details,
+        status: 'unconfirmed'
+      }));
+
   const [checked, setChecked] = useState<number[]>(() => {
     try {
       const v = JSON.parse(sessionStorage.getItem('checklist:' + service.id) || '[]');
-      return Array.isArray(v) ? v.filter(n => Number.isInteger(n) && n >= 0 && n < service.requiredDocuments.length) : [];
+      return Array.isArray(v) ? v.filter(n => Number.isInteger(n) && n >= 0 && n < activeDocList.length) : [];
     } catch {
       return [];
     }
@@ -207,8 +233,13 @@ export function Guide({ service, embedded = false }: { service: ServiceItem; emb
   // Re-sync checklist when switching services
   useEffect(() => {
     try {
+      const raw = sessionStorage.getItem('personalized:' + service.id);
+      const pers = raw ? JSON.parse(raw) : null;
+      setPersonalizedState(pers);
+
+      const count = pers?.docs?.length || service.requiredDocuments.length;
       const v = JSON.parse(sessionStorage.getItem('checklist:' + service.id) || '[]');
-      setChecked(Array.isArray(v) ? v.filter(n => Number.isInteger(n) && n >= 0 && n < service.requiredDocuments.length) : []);
+      setChecked(Array.isArray(v) ? v.filter(n => Number.isInteger(n) && n >= 0 && n < count) : []);
     } catch {
       setChecked([]);
     }
@@ -248,25 +279,38 @@ export function Guide({ service, embedded = false }: { service: ServiceItem; emb
             <div className="panel-title">
               <span className="icon-tile"><FileCheck2 size={24} /></span>
               <div>
-                <h2>Get your documents ready</h2>
-                <p>Tick off what you have. Progress stays in this tab.</p>
+                <h2>
+                  {personalizedState?.docs
+                    ? 'Personalised document checklist'
+                    : 'Get your documents ready'}
+                </h2>
+                <p>
+                  {personalizedState?.docs
+                    ? 'Tailored based on your voice conversation. Check off verified documents.'
+                    : 'Tick off what you have. Progress stays in this tab.'}
+                </p>
               </div>
             </div>
             <div className="progress-label">
-              <span>{checked.length} of {service.requiredDocuments.length} ready</span>
-              <span>{Math.round((checked.length / service.requiredDocuments.length) * 100)}%</span>
+              <span>{checked.length} of {activeDocList.length} ready</span>
+              <span>{Math.round((checked.length / activeDocList.length) * 100)}%</span>
             </div>
-            <progress aria-label="Document preparation" value={checked.length} max={service.requiredDocuments.length} />
-            {service.requiredDocuments.map((d, i) => (
-              <label className="document-row" key={d.name}>
+            <progress aria-label="Document preparation" value={checked.length} max={activeDocList.length} />
+            {activeDocList.map((d: any, i: number) => (
+              <label className="document-row" key={d.id || d.name}>
                 <input type="checkbox" checked={checked.includes(i)} onChange={() => toggle(i)} />
                 <span>
-                  <strong>{d.name}</strong>
+                  <strong>
+                    {d.name}
+                    {d.status === 'available' && <span style={{ marginLeft: '8px', fontSize: '11px', color: '#184d3b', fontWeight: 600 }}>[Available]</span>}
+                    {d.status === 'missing' && <span style={{ marginLeft: '8px', fontSize: '11px', color: '#c0392b', fontWeight: 600 }}>[Required to Obtain]</span>}
+                    {d.status === 'conditional' && <span style={{ marginLeft: '8px', fontSize: '11px', color: '#b7791f', fontWeight: 600 }}>[Conditional Proof]</span>}
+                  </strong>
                   <span>{d.details}</span>
                 </span>
               </label>
             ))}
-            {checked.length === service.requiredDocuments.length && (
+            {checked.length === activeDocList.length && (
               <p className="complete" role="status">
                 <Check size={18} />Checklist complete. Confirm requirements on the official portal.
               </p>
@@ -276,7 +320,10 @@ export function Guide({ service, embedded = false }: { service: ServiceItem; emb
           <section className="panel">
             <h2>Your application, step by step</h2>
             <ol className="process">
-              {service.applicationProcess.map((s, i) => (
+              {(personalizedState?.nextSteps && personalizedState.nextSteps.length > 0
+                ? personalizedState.nextSteps.map((desc: string, i: number) => ({ title: `Step ${i + 1}`, description: desc }))
+                : service.applicationProcess
+              ).map((s: any, i: number) => (
                 <li key={i}>
                   <span>{i + 1}</span>
                   <div>
@@ -331,6 +378,9 @@ export function Assistant({ service }: { service: ServiceItem }) {
   const [showGuide, setShowGuide] = useState(false);
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [conversationState, setConversationState] = useState<ConversationState>(() =>
+    createInitialConversationState(service.id, 'English')
+  );
 
   const session = useRef<VoiceSession | null>(null);
   const replyRef = useRef<(t: string, fromVoice?: boolean) => void>(() => {});
@@ -338,6 +388,9 @@ export function Assistant({ service }: { service: ServiceItem }) {
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const greetedRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const cancelledRef = useRef(false);
+  const speakTimeoutRef = useRef<any>(null);
+  const restartTimeoutRef = useRef<any>(null);
 
   // Auto-scroll to bottom of chat when new message arrives or transcript updates
   useEffect(() => {
@@ -347,6 +400,7 @@ export function Assistant({ service }: { service: ServiceItem }) {
   // Sync active service if prop changes
   useEffect(() => {
     setActive(service);
+    setConversationState(createInitialConversationState(service.id, language));
   }, [service.id]);
 
   // Load available system voices for Hindi, Gujarati, and English
@@ -367,11 +421,27 @@ export function Assistant({ service }: { service: ServiceItem }) {
     };
   }, []);
 
+  const clearAllTimers = () => {
+    if (speakTimeoutRef.current) {
+      clearTimeout(speakTimeoutRef.current);
+      speakTimeoutRef.current = null;
+    }
+    if (restartTimeoutRef.current) {
+      clearTimeout(restartTimeoutRef.current);
+      restartTimeoutRef.current = null;
+    }
+  };
+
   const stop = () => {
+    cancelledRef.current = true;
+    clearAllTimers();
     session.current?.cancel();
     session.current = null;
-    window.speechSynthesis?.cancel();
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {}
     utteranceRef.current = null;
+    (window as any).__haqcheckUtterance = null;
     setListening(false);
     setSpeaking(false);
   };
@@ -470,7 +540,8 @@ export function Assistant({ service }: { service: ServiceItem }) {
     };
 
     // Small delay ensures previous cancel is cleared in Chromium audio thread
-    setTimeout(() => {
+    speakTimeoutRef.current = setTimeout(() => {
+      if (cancelledRef.current) return;
       try {
         window.speechSynthesis.resume();
         window.speechSynthesis.speak(u);
@@ -485,6 +556,9 @@ export function Assistant({ service }: { service: ServiceItem }) {
     const text = raw.trim();
     if (!text) return;
 
+    cancelledRef.current = false;
+    clearAllTimers();
+
     // Immediately stop any ongoing speech (barge-in interruption)
     try {
       window.speechSynthesis?.cancel();
@@ -497,23 +571,33 @@ export function Assistant({ service }: { service: ServiceItem }) {
       setLanguage(queryLang);
     }
 
-    // Check if user mentioned a specific service in Hindi, Gujarati, English, or Hinglish
-    const mentionedService = SERVICES.find(s =>
-      MULTILINGUAL_SERVICE_TERMS[s.id]?.some(t => text.toLowerCase().includes(t)) ||
-      text.toLowerCase().includes(s.title.toLowerCase())
-    );
+    // Process turn with deterministic conversation state machine
+    const turnResult = processConversationTurn(conversationState, text, active, queryLang);
+    setConversationState(turnResult.nextState);
 
-    const target = mentionedService || active;
-
-    if (mentionedService && mentionedService.id !== active.id) {
-      setActive(mentionedService);
+    // Sync active service if state machine switched services
+    const currentActiveService = SERVICES.find(s => s.id === turnResult.nextState.serviceId) || active;
+    if (currentActiveService.id !== active.id) {
+      setActive(currentActiveService);
       const url = new URL(window.location.href);
-      url.searchParams.set('service', mentionedService.id);
+      url.searchParams.set('service', currentActiveService.id);
       window.history.replaceState(null, '', url.toString());
     }
 
-    // Generate localized answer in the detected language (Hindi, Gujarati, or English)
-    const answer = buildLocalizedAnswer(target, text, queryLang);
+    // If personalized documents were generated, persist them to sessionStorage for Guide component
+    if (turnResult.nextState.personalizedDocuments.length > 0) {
+      try {
+        sessionStorage.setItem(
+          'personalized:' + currentActiveService.id,
+          JSON.stringify({
+            docs: turnResult.nextState.personalizedDocuments,
+            nextSteps: turnResult.nextState.nextSteps
+          })
+        );
+      } catch {}
+    }
+
+    const answer = turnResult.replyText;
     const targetLangCode = LANGUAGE_CODES[queryLang] || 'en-IN';
 
     setMessages(m => [
@@ -531,16 +615,17 @@ export function Assistant({ service }: { service: ServiceItem }) {
         : 'Your guidance is ready'
     );
 
-    // VOICE-FIRST: The assistant ALWAYS speaks every answer out loud!
-    setTimeout(() => {
+    // VOICE-FIRST: The assistant speaks every answer out loud!
+    speakTimeoutRef.current = setTimeout(() => {
+      if (cancelledRef.current) return;
       read(answer, targetLangCode, () => {
-        // Continuous conversational loop: auto-open microphone after answering
-        if (supported && fromVoice) {
-          setTimeout(() => {
-            if (!session.current && !speaking) {
+        // Continuous conversational loop: auto-open microphone after answering if fromVoice and not cancelled
+        if (supported && fromVoice && !cancelledRef.current) {
+          restartTimeoutRef.current = setTimeout(() => {
+            if (!session.current && !speaking && !cancelledRef.current) {
               start();
             }
-          }, 300);
+          }, 350);
         }
       });
     }, 120);
@@ -549,9 +634,13 @@ export function Assistant({ service }: { service: ServiceItem }) {
   replyRef.current = respond;
 
   const start = () => {
+    cancelledRef.current = false;
+    clearAllTimers();
+
     // If speaking, interrupt speech immediately and start listening!
     if (speaking) {
       stop();
+      cancelledRef.current = false;
     }
     if (session.current) {
       stop();
@@ -587,7 +676,11 @@ export function Assistant({ service }: { service: ServiceItem }) {
         session.current = null;
         setListening(false);
       },
-      onSubmit: t => replyRef.current(t, true)
+      onSubmit: t => {
+        if (!cancelledRef.current) {
+          replyRef.current(t, true);
+        }
+      }
     });
     session.current = ended ? null : next;
   };
@@ -596,6 +689,8 @@ export function Assistant({ service }: { service: ServiceItem }) {
     const s = SERVICES.find(item => item.id === id);
     if (s) {
       setActive(s);
+      setConversationState(createInitialConversationState(s.id, language));
+      setShowGuide(false);
       const url = new URL(window.location.href);
       url.searchParams.set('service', s.id);
       window.history.replaceState(null, '', url.toString());
@@ -616,6 +711,7 @@ export function Assistant({ service }: { service: ServiceItem }) {
   const handleLanguageChange = (newLang: SupportedLanguage) => {
     stop();
     setLanguage(newLang);
+    setConversationState(prev => ({ ...prev, language: newLang }));
     const welcomeByLang: Record<SupportedLanguage, string> = {
       English: 'Switched to English. How may I help you?',
       Hindi: 'हिन्दी चुनी गई। मैं आपकी क्या सहायता कर सकता हूँ?',
@@ -623,31 +719,26 @@ export function Assistant({ service }: { service: ServiceItem }) {
     };
     const msg = welcomeByLang[newLang];
     setMessages(m => [...m, { role: 'assistant', text: msg, lang: LANGUAGE_CODES[newLang] }]);
-    read(msg, LANGUAGE_CODES[newLang], () => {
-      if (supported) {
-        start();
-      }
-    });
+    read(msg, LANGUAGE_CODES[newLang]);
   };
 
-  // Welcome greeting on arrival: "Hi sir, how may I help you?" and auto-arm listening
+  // Welcome greeting on arrival without unconsented mic auto-start
   useEffect(() => {
     if (!greetedRef.current) {
       greetedRef.current = true;
-      const welcomeMsg = 'Hi sir, how may I help you?';
+      const welcomeMsg = 'Hi sir, how may I help you? Tap the microphone to speak.';
       setMessages([
         { role: 'assistant', text: welcomeMsg, lang: 'en-IN' }
       ]);
       const timer = setTimeout(() => {
-        read(welcomeMsg, 'en-IN', () => {
-          // After greeting completes, automatically start microphone
-          const Speech = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-          if (Speech && !session.current) {
-            start();
-          }
-        });
-      }, 300);
-      return () => clearTimeout(timer);
+        if (!cancelledRef.current) {
+          read(welcomeMsg, 'en-IN');
+        }
+      }, 400);
+      return () => {
+        clearTimeout(timer);
+        stop();
+      };
     }
   }, []);
 
@@ -680,6 +771,10 @@ export function Assistant({ service }: { service: ServiceItem }) {
             setInput('');
             setTranscript('');
             setShowGuide(false);
+            setConversationState(createInitialConversationState(active.id, language));
+            try {
+              sessionStorage.removeItem('personalized:' + active.id);
+            } catch {}
             setStatus(
               language === 'Hindi'
                 ? 'तैयार हैं, अपना सवाल पूछें'

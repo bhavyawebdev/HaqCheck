@@ -30,10 +30,13 @@ docker compose down
 # 1. Install dependencies
 npm install
 
-# 2. Start local development server
+# 2. Run automated test suite (15 unit tests)
+npm test
+
+# 3. Start local development server
 npm run dev -- --host 127.0.0.1 --port 3000
 
-# 3. Build & typecheck for production
+# 4. Build & typecheck for production
 npm run build
 ```
 
@@ -73,4 +76,6 @@ _Ready, listening, processing, speaking, and permission-denied are states of the
 - **Client-Side Privacy**: No login, sign-up, passwords, backend database, tracking, or document uploads. Document checklist state is saved in temporary browser session storage. No biometric numbers or sensitive personal identity data is stored.
 - **Automated Verification**:
   - Build check: `npm run build` (TypeScript + Vite)
-  - Voice session test suite: `node --test tests/voiceSession.test.mjs` (8/8 deterministic lifecycle tests passing)
+  - Full test suite: `npm test` (15/15 unit tests passing)
+    - `tests/voiceSession.test.mjs`: 8/8 deterministic voice session lifecycle & cancellation tests.
+    - `tests/conversationState.test.mjs`: 7/7 deterministic state machine tests covering Aadhaar Journeys A & B, Head of Family flow, UIDAI Standard Certificate, multilingual intent detection (EN/HI/GU), and unsupported query handling.
