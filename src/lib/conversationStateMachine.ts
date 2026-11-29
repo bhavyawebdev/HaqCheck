@@ -50,14 +50,53 @@ export function createInitialConversationState(serviceId: string, language: Supp
   };
 }
 
+export function isQuestionOrInquiry(text: string): boolean {
+  const lower = text.toLowerCase().trim();
+
+  // Exclude initial service declarations like "I need to apply for a birth certificate" or "I want to update Aadhaar"
+  if (/^(i\s+want\s+to|i\s+need\s+to|need\s+to|want\s+to|need)\s+(update|apply|change)\b/i.test(lower) ||
+      /^(need\s+address\s+update|update\s+aadhaar|aadhaar\s+update|address\s+update|update\s+my\s+aadhaar\s+address)$/i.test(lower)) {
+    return false;
+  }
+
+  // Exclude conversational clarification queries like "what do you mean"
+  if (/^(what\s+do\s+you\s+mean|what\s+does\s+that\s+mean|pardon|repeat|say\s+again|come\s+again)/i.test(lower)) {
+    return false;
+  }
+
+  // Gujarati question and inquiry words
+  if (/(?:^|[\s,!?])(શું|કેવી\s*રીતે|કઈ\s*રીતે|ક્યાં|ક્યારે|કોણ|કેટલા|કેટલી|કેમ|શા\s*માટે|કયા|કયો|કઈ|ક્યા|બતાવો|માહિતી|જાણવું|રીત|પદ્ધતિ|પ્રક્રિયા|દસ્તાવેજ|દસ્તાવેજો|પુરાવા|પુરાવો|કાગળ|કાગળો|સાધનો|ફી|ખર્ચ|રૂપિયા|પોર્ટલ|વેબસાઇટ|અરજી|બદલવું\s*છે|કરવું\s*છે|કઢાવવું\s*છે|જોઈએ\s*છે|ઉમેરવું\s*છે)(?:$|[\s,!?])/i.test(lower)) {
+    return true;
+  }
+
+  // Hindi question and inquiry words
+  if (/(?:^|[\s,!?])(क्या|कैसे|कहाँ|कहा|कब|कौन|कितना|कितनी|क्यों|बताओ|जानकारी|तरीका|प्रक्रिया|दस्तावेज|दस्तावेज़|कागजात|कागज|फीस|खर्च|पोर्टल|वेबसाइट|आवेदन|बदलना\s*है|करना\s*है|बनवाना\s*है|चाहिए|जोड़ना\s*है)(?:$|[\s,!?])/i.test(lower)) {
+    return true;
+  }
+
+  // English, Hinglish, Gujlish domain question indicators
+  if (/\b(how\s*(to|do|can|would)|what\s*(are|is|documents?|proofs?|fees?)|where\s*(to|can)|how\s*much|fee|fees|cost|charge|charges|portal|website|documents?|proofs?|dastavej|dastavez|purava|kevi\s*rite|kai\s*rite|su\s*joiye|shu\s*joiye|kya\s*chahiye|kaise\s*kare|batao|jankari|kahan)\b/i.test(lower)) {
+    return true;
+  }
+
+  return false;
+}
+
 export function detectNegative(text: string): boolean {
   const lower = text.toLowerCase().trim();
+  // If citizen is asking an informational "what if not available / what to do" question, do not treat as plain "no"
+  if (/\b(how|what|su|shu|kevi rite|kaise|kya)\b/i.test(lower) || /(શું|કેવી રીતે|કેમ|શા માટે|क्या|कैसे)/i.test(lower)) {
+    return false;
+  }
   const latinMatch = /\b(no|nope|not|dont|nahi|nahin|na|nathi|not available|missing|never|false)\b/i.test(lower);
   const indicMatch = /(?:^|[\s,!?])(गलत|नहीं|ना|नही|ના|નથી|નથી મારી પાસે|ખબર નથી)(?:$|[\s,!?])/i.test(lower);
   return latinMatch || indicMatch;
 }
 
 export function detectAffirmative(text: string): boolean {
+  if (isQuestionOrInquiry(text)) {
+    return false;
+  }
   if (detectNegative(text)) {
     return false;
   }
@@ -70,10 +109,10 @@ export function detectAffirmative(text: string): boolean {
 export function detectSupportedServiceRequest(text: string): string | null {
   const lower = text.toLowerCase();
   if (/(aadhaar|aadhar|आधार|આધાર|uidai)/i.test(lower)) return 'aadhaar-address-update';
-  if (/(birth|janam|janm|जन्म|જન્મ|discharge)/i.test(lower)) return 'birth-certificate';
-  if (/(creamy|caste|जाति|જાતિ|ncl|obc|ओबीसी|ઓબીસી|non-creamy)/i.test(lower)) return 'non-creamy-layer';
-  if (/(ration|rashan|राशन|રેશન|food grain|nfsa)/i.test(lower)) return 'ration-card-update';
-  if (/(electricity|power bill|bijli|light bill|बिजली|વીજળી|meter|ugvcl|dgvcl)/i.test(lower)) return 'electricity-bill-assistance';
+  if (/(birth|janam|janm|जन्म|જન્મ|discharge|ડિસ્ચાર્જ|દાખલો)/i.test(lower) && !/(creamy|caste|obc|जाति|જાતિ|ક્રીમી|ક્રિમી)/i.test(lower)) return 'birth-certificate';
+  if (/(creamy|caste|जाति|જાતિ|ncl|obc|ओबीसी|ઓબીસી|non-creamy|ક્રિમીલેયર|ક્રીમીલેયર|ક્રીમી|દાખલો)/i.test(lower)) return 'non-creamy-layer';
+  if (/(ration|rashan|राशन|રેશન|food grain|nfsa|અનાજ|સભ્ય)/i.test(lower)) return 'ration-card-update';
+  if (/(electricity|power bill|bijli|light bill|बिजली|વીજળી|meter|ugvcl|dgvcl|લાઈટ|લાઇટ)/i.test(lower)) return 'electricity-bill-assistance';
   return null;
 }
 
@@ -146,16 +185,13 @@ export function processConversationTurn(
   const resolvedService = (SERVICES || []).find(s => s.id === activeState.serviceId) || targetService;
 
   // 3. Direct Informational Questions (Documents, How-to/Application Steps, Fees, Official Portal)
-  const isInitialServiceRequest = /^(i\s+want\s+to|i\s+need\s+to|need\s+to|want\s+to|need)\s+(update|apply|change)\b/i.test(text) ||
-    /^(need\s+address\s+update|update\s+aadhaar|aadhaar\s+update|address\s+update|update\s+my\s+aadhaar\s+address)$/i.test(text) ||
-    /^(मुझे|હું)\s/i.test(text);
-
-  const isDirectInfoQuery = !detectAffirmative(text) && !detectNegative(text) && !isInitialServiceRequest &&
+  const isDirectInfoQuery = !detectAffirmative(text) && !detectNegative(text) &&
     (
-      /doc|docs|document|documents|proof|proofs|paper|papers|kya\s*chahiye|dastavej|dastavez|कागज़|कागज|कागजात|दस्तावेज|दस्तावेज़|प्रमाण|चाहिए|દસ્તાવેજ|પુરાવા|પુરાવો|કાગળ|જોઈએ/i.test(lower) ||
-      /how\s*(do|can|to|would)\s*i?\s*(apply|register|get|update|change)|kaise\s*(apply|kare|karna|hoga|karein)|કેવી\s*રીતે|કઈ\s*રીતે|અરજી\s*કેવી\s*રીતે|आवेदन\s*कैसे|પ્રક્રિયા|प्रक्रिया|तरीકા|तरीका|પગલાં/i.test(lower) ||
-      /fee|fees|cost|charge|charges|price|kitna|kitni|paise|खर्च|फीस|शुल्क|कितना|દર|રૂપિયા|પૈસા|કેટલા/i.test(lower) ||
-      /portal|website|site|where\s+to\s+apply|kahan|ક્યાં|પોર્ટલ|વેબસાઇટ|कहाँ|पोर्टल/i.test(lower)
+      isQuestionOrInquiry(text) ||
+      /doc|docs|document|documents|proof|proofs|paper|papers|kya\s*chahiye|dastavej|dastavez|कागज़|कागज|कागजात|दस्तावेज|दस्तावेज़|प्रमाण|चाहिए|દસ્તાવેજ|દસ્તાવેજો|પુરાવા|પુરાવો|કાગળ|કાગળો|સાધનો|જોઈએ|સાધન/i.test(lower) ||
+      /how\s*(do|can|to|would)\s*i?\s*(apply|register|get|update|change)|kaise\s*(apply|kare|karna|hoga|karein)|કેવી\s*રીતે|કઈ\s*રીતે|અરજી\s*કેવી\s*રીતે|आवेदन\s*कैसे|પ્રક્રિયા|પ્રક્રિ્યા|प्रक्रिया|तरीका|પગલાં|રીત|પદ્ધતિ|બદલવું\s*છે|કરવું\s*છે|કઢાવવું\s*છે|બદલવું|કરવું/i.test(lower) ||
+      /fee|fees|cost|charge|charges|price|kitna|kitni|paise|ખર્ચ|ફી|રૂપિયા|પૈસા|કેટલા|કેટલી|fee|fees|फीस|शुल्क|कितना|कितनी|दर|लागत/i.test(lower) ||
+      /portal|website|site|where\s+to\s+apply|kahan|ક્યાં|પોર્ટલ|વેબસાઇટ|कहाँ|पोर्टल|वेबसाइट/i.test(lower)
     );
 
   if (isDirectInfoQuery) {

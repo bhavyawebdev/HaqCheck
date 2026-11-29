@@ -412,13 +412,45 @@ export function getLocalizedSuggestions(service: ServiceItem, lang: SupportedLan
 }
 
 /**
+ * Phonetically transliterates Gujarati Unicode script (0x0A80..0x0AFF)
+ * to Devanagari script (0x0900..0x097F).
+ * Because Gujarati and Devanagari share exact 1:1 Unicode offsets (-0x0180),
+ * this allows Hindi speech engines (available by default on Windows, Chrome, and Android)
+ * to pronounce Gujarati text naturally when no dedicated Gujarati voice is installed.
+ */
+export function gujaratiToDevanagari(text: string): string {
+  return text.replace(/[\u0A80-\u0AFF]/g, char => {
+    const code = char.charCodeAt(0);
+    return String.fromCharCode(code - 0x0180);
+  });
+}
+
+/**
+ * Clean and format text for natural text-to-speech reading in Indian languages
+ */
+export function prepareUtteranceText(text: string, targetLang: SupportedLanguage): string {
+  return text
+    .replace(/https?:\/\/[^\s)]+/g, url => {
+      return url.replace(/https?:\/\//, '').replace(/\//g, ' ');
+    })
+    .replace(/₹\s*(\d+)/g, (_, num) => {
+      if (targetLang === 'Gujarati') return `${num} રૂપિયા`;
+      if (targetLang === 'Hindi') return `${num} रुपये`;
+      return `${num} rupees`;
+    })
+    .replace(/[*_#`~[\]()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
  * Find the best available SpeechSynthesis voice on the system for the target language
  */
 export function getBestVoice(voices: SpeechSynthesisVoice[], targetLangCode: string): SpeechSynthesisVoice | null {
   if (!voices || voices.length === 0) return null;
 
   const target = targetLangCode.toLowerCase();
-  const prefix = target.split('-')[0];
+  const prefix = target.split('-')[0]; // 'gu', 'hi', or 'en'
 
   // 1. Exact match e.g. 'hi-IN' or 'gu-IN'
   const exact = voices.find(v => v.lang.toLowerCase() === target);
@@ -428,16 +460,41 @@ export function getBestVoice(voices: SpeechSynthesisVoice[], targetLangCode: str
   const byPrefix = voices.find(v => v.lang.toLowerCase().startsWith(prefix));
   if (byPrefix) return byPrefix;
 
-  // 3. Indian English fallback if Gujarati or Hindi voice not installed in OS
-  if (prefix === 'gu' || prefix === 'hi') {
-    const indicEnglish = voices.find(v =>
-      v.lang.toLowerCase() === 'en-in' ||
-      v.name.toLowerCase().includes('india') ||
-      v.name.toLowerCase().includes('hindi')
+  // 3. Name match for Gujarati (e.g. 'Dhwani', 'Niranjan', 'Gujarati')
+  if (prefix === 'gu') {
+    const gujVoice = voices.find(v => /gujarati|dhwani|niranjan/i.test(v.name));
+    if (gujVoice) return gujVoice;
+
+    // 4. Fallback for Gujarati: Use Hindi voice (Google हिन्दी, Microsoft Swara/Madhur/Kalpana/Hemant)
+    const hindiVoice = voices.find(v =>
+      v.lang.toLowerCase().startsWith('hi') ||
+      /hindi|हिन्दी|swara|madhur|kalpana|hemant/i.test(v.name)
     );
-    if (indicEnglish) return indicEnglish;
+    if (hindiVoice) return hindiVoice;
   }
 
-  // 4. Default system voice
+  // 5. Name match for Hindi
+  if (prefix === 'hi') {
+    const hindiVoice = voices.find(v =>
+      v.lang.toLowerCase().startsWith('hi') ||
+      /hindi|हिन्दी|swara|madhur|kalpana|hemant/i.test(v.name)
+    );
+    if (hindiVoice) return hindiVoice;
+  }
+
+  // 6. Indian English fallback (e.g. 'en-IN', 'Ravi', 'Heera', 'India')
+  const indicEnglish = voices.find(v =>
+    v.lang.toLowerCase() === 'en-in' ||
+    /india|indian|ravi|heera/i.test(v.name)
+  );
+  if (indicEnglish) return indicEnglish;
+
+  // For Indic languages (Hindi, Gujarati), DO NOT force an en-US/en-GB voice.
+  // Setting an English voice breaks speech playback on Indic Unicode characters in Chromium.
+  if (prefix === 'gu' || prefix === 'hi') {
+    return null;
+  }
+
+  // 7. Default system voice for English
   return voices.find(v => v.default) || voices[0] || null;
 }

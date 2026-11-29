@@ -31,6 +31,8 @@ import {
   buildLocalizedAnswer,
   getLocalizedSuggestions,
   getBestVoice,
+  prepareUtteranceText,
+  gujaratiToDevanagari,
   LOCALIZED_SERVICES,
   MULTILINGUAL_SERVICE_TERMS
 } from './lib/multilingualAssistant';
@@ -495,14 +497,44 @@ export function Assistant({ service }: { service: ServiceItem }) {
     } catch {}
 
     const targetLangCode = forcedLangCode || LANGUAGE_CODES[language] || 'en-IN';
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = targetLangCode;
-    u.rate = 0.95; // Natural conversational tempo
-    u.pitch = 1.0;
+    const targetLang: SupportedLanguage = targetLangCode.startsWith('hi')
+      ? 'Hindi'
+      : targetLangCode.startsWith('gu')
+      ? 'Gujarati'
+      : 'English';
+
+    const cleanText = prepareUtteranceText(text, targetLang);
 
     // Match best native voice (Hindi, Gujarati, or Indian English)
     const voices = window.speechSynthesis.getVoices();
-    const matchedVoice = getBestVoice(voices.length ? voices : availableVoices, targetLangCode);
+    const voiceList = voices && voices.length ? voices : availableVoices;
+    const matchedVoice = getBestVoice(voiceList, targetLangCode);
+
+    let textToSpeak = cleanText;
+    let voiceLangCode = targetLangCode;
+
+    // Intelligent phonetic fallback:
+    // If speaking Gujarati, but only a Hindi voice is available on this OS (common in Chrome/Windows):
+    if (targetLangCode.startsWith('gu')) {
+      const isNativeGujaratiVoice = matchedVoice && (
+        matchedVoice.lang.toLowerCase().startsWith('gu') ||
+        /gujarati|dhwani|niranjan/i.test(matchedVoice.name)
+      );
+      if (!isNativeGujaratiVoice && matchedVoice && (
+        matchedVoice.lang.toLowerCase().startsWith('hi') ||
+        /hindi|हिन्दी|swara|madhur|kalpana|hemant/i.test(matchedVoice.name)
+      )) {
+        // Transliterate Gujarati Unicode to Devanagari script so the Hindi voice pronounces it clearly
+        textToSpeak = gujaratiToDevanagari(cleanText);
+        voiceLangCode = 'hi-IN';
+      }
+    }
+
+    const u = new SpeechSynthesisUtterance(textToSpeak);
+    u.lang = voiceLangCode;
+    u.rate = 0.95; // Natural conversational tempo
+    u.pitch = 1.0;
+
     if (matchedVoice) {
       u.voice = matchedVoice;
     }
@@ -535,7 +567,8 @@ export function Assistant({ service }: { service: ServiceItem }) {
       onDone?.();
     };
 
-    u.onerror = () => {
+    u.onerror = (err) => {
+      console.warn('SpeechSynthesis playback notice:', err);
       setSpeaking(false);
       utteranceRef.current = null;
       (window as any).__haqcheckUtterance = null;
@@ -546,7 +579,9 @@ export function Assistant({ service }: { service: ServiceItem }) {
     speakTimeoutRef.current = setTimeout(() => {
       if (cancelledRef.current) return;
       try {
-        window.speechSynthesis.resume();
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
         window.speechSynthesis.speak(u);
       } catch (err) {
         console.error('Speech speak error:', err);
@@ -954,7 +989,6 @@ export function Assistant({ service }: { service: ServiceItem }) {
                 onSubmit={e => {
                   e.preventDefault();
                   if (input.trim()) {
-                    stop();
                     respond(input, false);
                   }
                 }}

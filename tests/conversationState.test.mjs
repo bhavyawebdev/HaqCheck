@@ -6,8 +6,14 @@ import {
   detectAffirmative,
   detectNegative,
   detectSupportedServiceRequest,
-  isUnsupportedServiceRequest
+  isUnsupportedServiceRequest,
+  isQuestionOrInquiry
 } from '../src/lib/conversationStateMachine.ts';
+import {
+  gujaratiToDevanagari,
+  prepareUtteranceText,
+  getBestVoice
+} from '../src/lib/multilingualAssistant.ts';
 
 const mockAadhaarService = {
   id: 'aadhaar-address-update',
@@ -299,4 +305,74 @@ test('Start over resets conversation state cleanly', () => {
   assert.equal(fresh.language, 'Gujarati');
   assert.deepEqual(fresh.answeredQuestions, {});
   assert.equal(fresh.circumstances.hasOwnProof, undefined);
+});
+
+test('Typed questions in Gujarati and Hindi are correctly answered without false affirmative triggers', () => {
+  const aadhaarState = {
+    ...createInitialConversationState('aadhaar-address-update', 'Gujarati'),
+    stage: 'asking-own-proof'
+  };
+
+  // 1. Gujarati fee question ending with છે should NOT be treated as affirmative 'Yes'
+  assert.equal(isQuestionOrInquiry('ફી કેટલી છે?'), true);
+  assert.equal(detectAffirmative('ફી કેટલી છે?'), false);
+
+  const feeTurn = processConversationTurn(aadhaarState, 'ફી કેટલી છે?', mockAadhaarService, 'Gujarati');
+  assert.match(feeTurn.replyText, /સત્તાવાર ફી/);
+  assert.match(feeTurn.replyText, /50/);
+  assert.equal(feeTurn.isClarification, undefined);
+
+  // 2. Gujarati documents query ending with છે
+  assert.equal(isQuestionOrInquiry('આધાર કાર્ડ માટે કયા પુરાવા જોઈએ છે?'), true);
+  assert.equal(detectAffirmative('આધાર કાર્ડ માટે કયા પુરાવા જોઈએ છે?'), false);
+
+  const docTurn = processConversationTurn(aadhaarState, 'આધાર કાર્ડ માટે કયા પુરાવા જોઈએ છે?', mockAadhaarService, 'Gujarati');
+  assert.match(docTurn.replyText, /જરૂરી દસ્તાવેજો|દસ્તાવેજ/);
+  assert.ok(docTurn.nextState.personalizedDocuments.length > 0);
+
+  // 3. Gujarati how-to query
+  const howTurn = processConversationTurn(aadhaarState, 'કેવી રીતે અરજી કરવી?', mockAadhaarService, 'Gujarati');
+  assert.match(howTurn.replyText, /પગલાં/);
+
+  // 4. Hindi fee query ending with है
+  const hinAadhaarState = {
+    ...createInitialConversationState('aadhaar-address-update', 'Hindi'),
+    stage: 'asking-own-proof'
+  };
+  assert.equal(isQuestionOrInquiry('फीस कितनी है?'), true);
+  assert.equal(detectAffirmative('फीस कितनी है?'), false);
+
+  const hinFeeTurn = processConversationTurn(hinAadhaarState, 'फीस कितनी है?', mockAadhaarService, 'Hindi');
+  assert.match(hinFeeTurn.replyText, /आधिकारिक शुल्क/);
+  assert.match(hinFeeTurn.replyText, /50/);
+});
+
+test('Gujarati to Devanagari transliteration allows Hindi voice to pronounce Gujarati cleanly', () => {
+  const gujText = 'આધાર સરનામું અપડેટ માટે જરૂરી દસ્તાવેજો';
+  const devText = gujaratiToDevanagari(gujText);
+  assert.equal(devText, 'आधार सरनामुं अपडेट माटे जरूरी दस्तावेजो');
+});
+
+test('Speech voice selection prefers native voices and avoids forcing English voice on Indic text', () => {
+  const fakeVoices = [
+    { name: 'Microsoft David', lang: 'en-US', default: true },
+    { name: 'Google हिन्दी', lang: 'hi-IN', default: false }
+  ];
+
+  // For Gujarati when only Hindi voice exists: should return the Hindi voice as phonetic fallback
+  const gujVoice = getBestVoice(fakeVoices, 'gu-IN');
+  assert.ok(gujVoice);
+  assert.equal(gujVoice.lang, 'hi-IN');
+
+  // For Hindi: should return Hindi voice
+  const hiVoice = getBestVoice(fakeVoices, 'hi-IN');
+  assert.ok(hiVoice);
+  assert.equal(hiVoice.lang, 'hi-IN');
+
+  // If no Indic voice exists at all: must return null rather than English David to prevent SAPI choking
+  const englishOnlyVoices = [
+    { name: 'Microsoft David', lang: 'en-US', default: true }
+  ];
+  assert.equal(getBestVoice(englishOnlyVoices, 'gu-IN'), null);
+  assert.equal(getBestVoice(englishOnlyVoices, 'hi-IN'), null);
 });
