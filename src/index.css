@@ -160,3 +160,38 @@
 /* Center Mic Wrapper in Input Bar */
 .center-mic-wrapper{display:flex;align-items:center;justify-content:center;margin:0 2px;position:relative}
 .center-mic-wrapper .chat-mic-btn{box-shadow:0 2px 8px rgba(24,77,59,0.15)}
+
+
+/* Center Mic with Keyboard Button Below */
+.voice-console-bottom{border-top:1px solid var(--line);background:#fafcf8;padding:16px 20px 20px;display:flex;flex-direction:column;align-items:center;gap:12px}
+
+.center-stage-mic{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;width:100%}
+.mic-hero-btn{width:68px;height:68px;border-radius:50%;border:4px solid #e1ead7;background:var(--green);color:white;display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 20px rgba(24,77,59,0.22);transition:all .18s ease}
+.mic-hero-btn:hover{transform:scale(1.06);background:#134333}
+.mic-hero-btn.recording{background:#e74c3c;border-color:#fadbd8;animation:mic-pulse 1.3s infinite}
+.mic-hero-btn.speaking-pulse{border-color:#a2c493;animation:mic-pulse 1.8s infinite}
+.mic-caption{font-size:13.5px;font-weight:600;color:var(--ink);letter-spacing:-0.01em;text-align:center}
+
+.keyboard-toggle-wrapper{display:flex;justify-content:center;width:100%}
+.btn-keyboard-toggle{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:24px;border:1px solid #d5e0cd;background:white;color:var(--muted);font-size:13px;font-weight:500;cursor:pointer;transition:all .15s ease;box-shadow:0 2px 6px rgba(0,0,0,0.03)}
+.btn-keyboard-toggle:hover{color:var(--ink);border-color:#bcd0b4;background:#f2f6ee;transform:translateY(-1px)}
+.btn-keyboard-toggle.active{background:var(--sage);color:var(--green);border-color:#b5cbb0;font-weight:600}
+
+.keyboard-input-drawer{display:flex;align-items:center;gap:8px;width:100%;max-width:560px;background:white;border:1.5px solid #cbdac4;border-radius:32px;padding:4px 6px 4px 16px;box-shadow:0 3px 12px rgba(24,77,59,0.06);animation:drawerFade .2s ease-out}
+.keyboard-input-drawer:focus-within{border-color:var(--green);box-shadow:0 4px 16px rgba(24,77,59,0.14)}
+
+@media(max-width:540px){
+  .voice-console-bottom{padding:14px 14px 16px;gap:10px}
+  .mic-hero-btn{width:58px;height:58px}
+  .mic-hero-btn svg{width:26px;height:26px}
+  .mic-caption{font-size:12.5px}
+  .btn-keyboard-toggle{padding:7px 14px;font-size:12px}
+  .keyboard-input-drawer{padding:3px 4px 3px 12px}
+}
+@media(max-width:380px){
+  .voice-console-bottom{padding:10px 10px 14px;gap:8px}
+  .mic-hero-btn{width:52px;height:52px}
+  .mic-hero-btn svg{width:24px;height:24px}
+  .mic-caption{font-size:11.5px}
+  .btn-keyboard-toggle{padding:6px 12px;font-size:11.5px}
+}
