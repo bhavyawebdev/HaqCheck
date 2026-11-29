@@ -48,8 +48,8 @@ export function Home() {
           <h1>Your rights.<br />Your voice.<br /><em>Your next step.</em></h1>
           <p className="lead">Government paperwork shouldn’t leave you guessing. Find the documents, official portals, and next steps for the service you need.</p>
           <div className="actions">
-            <a className="button primary" href="/services">Find a service</a>
-            <a className="button secondary" href="/assistant"><Mic size={18} />Ask with your voice</a>
+            <a className="button primary" href="/assistant"><Mic size={18} />Ask HaqCheck</a>
+            <a className="button secondary" href="/services">Find a service</a>
           </div>
           <p className="language-note"><Languages size={18} />Voice input in English, हिन्दी & ગુજરાતી</p>
         </div>
