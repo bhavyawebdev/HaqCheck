@@ -32,6 +32,7 @@ import {
   getLocalizedSuggestions,
   getBestVoice,
   prepareUtteranceText,
+  chunkSpeechText,
   gujaratiToDevanagari,
   LOCALIZED_SERVICES,
   MULTILINGUAL_SERVICE_TERMS
@@ -504,80 +505,92 @@ export function Assistant({ service }: { service: ServiceItem }) {
       : 'English';
 
     const cleanText = prepareUtteranceText(text, targetLang);
+    const chunks = chunkSpeechText(cleanText, 160);
 
     // Match best native voice (Hindi, Gujarati, or Indian English)
     const voices = window.speechSynthesis.getVoices();
     const voiceList = voices && voices.length ? voices : availableVoices;
     const matchedVoice = getBestVoice(voiceList, targetLangCode);
 
-    let textToSpeak = cleanText;
-    let voiceLangCode = targetLangCode;
+    let chunkIndex = 0;
 
-    // Intelligent phonetic fallback:
-    // If speaking Gujarati, but only a Hindi voice is available on this OS (common in Chrome/Windows):
-    if (targetLangCode.startsWith('gu')) {
-      const isNativeGujaratiVoice = matchedVoice && (
-        matchedVoice.lang.toLowerCase().startsWith('gu') ||
-        /gujarati|dhwani|niranjan/i.test(matchedVoice.name)
-      );
-      if (!isNativeGujaratiVoice && matchedVoice && (
-        matchedVoice.lang.toLowerCase().startsWith('hi') ||
-        /hindi|हिन्दी|swara|madhur|kalpana|hemant/i.test(matchedVoice.name)
-      )) {
-        // Transliterate Gujarati Unicode to Devanagari script so the Hindi voice pronounces it clearly
-        textToSpeak = gujaratiToDevanagari(cleanText);
-        voiceLangCode = 'hi-IN';
+    const playNextChunk = () => {
+      if (cancelledRef.current || chunkIndex >= chunks.length) {
+        setSpeaking(false);
+        utteranceRef.current = null;
+        (window as any).__haqcheckUtterance = null;
+        setStatus(
+          language === 'Hindi'
+            ? 'तैयार हैं, अपना सवाल पूछें'
+            : language === 'Gujarati'
+            ? 'તૈયાર છીએ, તમારો પ્રશ્ન પૂછો'
+            : 'Ready when you are'
+        );
+        onDone?.();
+        return;
       }
-    }
 
-    const u = new SpeechSynthesisUtterance(textToSpeak);
-    u.lang = voiceLangCode;
-    u.rate = 0.95; // Natural conversational tempo
-    u.pitch = 1.0;
+      const currentChunk = chunks[chunkIndex];
+      chunkIndex++;
 
-    if (matchedVoice) {
-      u.voice = matchedVoice;
-    }
+      let textToSpeak = currentChunk;
+      let voiceLangCode = targetLangCode;
 
-    utteranceRef.current = u;
-    (window as any).__haqcheckUtterance = u; // Prevent GC in Chrome/Edge
+      // Intelligent phonetic fallback:
+      // If speaking Gujarati, but only a Hindi voice is available on this OS (common in Chrome/Windows/Android):
+      if (targetLangCode.startsWith('gu')) {
+        const isNativeGujaratiVoice = matchedVoice && (
+          matchedVoice.lang.toLowerCase().startsWith('gu') ||
+          /gujarati|dhwani|niranjan/i.test(matchedVoice.name)
+        );
+        if (!isNativeGujaratiVoice) {
+          // Transliterate Gujarati Unicode to Devanagari script so Hindi voice pronounces it clearly
+          textToSpeak = gujaratiToDevanagari(currentChunk);
+          voiceLangCode = 'hi-IN';
+        }
+      }
 
-    u.onstart = () => {
-      setSpeaking(true);
-      setStatus(
-        targetLangCode.startsWith('hi')
-          ? 'उत्तर पढ़कर सुनाया जा रहा है (हिन्दी)…'
-          : targetLangCode.startsWith('gu')
-          ? 'જવાબ વાંચી રહ્યા છીએ (ગુજરાતી)…'
-          : 'Speaking aloud…'
-      );
-    };
+      const u = new SpeechSynthesisUtterance(textToSpeak);
+      u.lang = voiceLangCode;
+      u.rate = 0.95; // Natural conversational tempo
+      u.pitch = 1.0;
 
-    u.onend = () => {
-      setSpeaking(false);
-      utteranceRef.current = null;
-      (window as any).__haqcheckUtterance = null;
-      setStatus(
-        language === 'Hindi'
-          ? 'तैयार हैं, अपना सवाल पूछें'
-          : language === 'Gujarati'
-          ? 'તૈયાર છીએ, તમારો પ્રશ્ન પૂછો'
-          : 'Ready when you are'
-      );
-      onDone?.();
-    };
+      if (matchedVoice) {
+        u.voice = matchedVoice;
+      }
 
-    u.onerror = (err) => {
-      console.warn('SpeechSynthesis playback notice:', err);
-      setSpeaking(false);
-      utteranceRef.current = null;
-      (window as any).__haqcheckUtterance = null;
-      onDone?.();
-    };
+      utteranceRef.current = u;
+      (window as any).__haqcheckUtterance = u; // Prevent GC in Chrome/Edge
 
-    // Small delay ensures previous cancel is cleared in Chromium audio thread
-    speakTimeoutRef.current = setTimeout(() => {
-      if (cancelledRef.current) return;
+      u.onstart = () => {
+        setSpeaking(true);
+        setStatus(
+          targetLangCode.startsWith('hi')
+            ? 'उत्तर पढ़कर सुनाया जा रहा है (हिन्दी)…'
+            : targetLangCode.startsWith('gu')
+            ? 'જવાબ વાંચી રહ્યા છીએ (ગુજરાતી)…'
+            : 'Speaking aloud…'
+        );
+      };
+
+      u.onend = () => {
+        if (!cancelledRef.current) {
+          playNextChunk();
+        }
+      };
+
+      u.onerror = (err) => {
+        console.warn('SpeechSynthesis chunk notice:', err);
+        if (!cancelledRef.current && chunkIndex < chunks.length) {
+          playNextChunk();
+        } else {
+          setSpeaking(false);
+          utteranceRef.current = null;
+          (window as any).__haqcheckUtterance = null;
+          onDone?.();
+        }
+      };
+
       try {
         if (window.speechSynthesis.paused) {
           window.speechSynthesis.resume();
@@ -585,8 +598,18 @@ export function Assistant({ service }: { service: ServiceItem }) {
         window.speechSynthesis.speak(u);
       } catch (err) {
         console.error('Speech speak error:', err);
-        onDone?.();
+        if (!cancelledRef.current && chunkIndex < chunks.length) {
+          playNextChunk();
+        } else {
+          onDone?.();
+        }
       }
+    };
+
+    // Small delay ensures previous cancel is cleared in Chromium audio thread
+    speakTimeoutRef.current = setTimeout(() => {
+      if (cancelledRef.current) return;
+      playNextChunk();
     }, 60);
   };
 

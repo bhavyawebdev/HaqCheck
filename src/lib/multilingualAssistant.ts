@@ -489,12 +489,65 @@ export function getBestVoice(voices: SpeechSynthesisVoice[], targetLangCode: str
   );
   if (indicEnglish) return indicEnglish;
 
-  // For Indic languages (Hindi, Gujarati), DO NOT force an en-US/en-GB voice.
-  // Setting an English voice breaks speech playback on Indic Unicode characters in Chromium.
+  // 7. Multi-language engines (e.g. Google Speech Services on Android / Chrome)
   if (prefix === 'gu' || prefix === 'hi') {
+    const multiEngine = voices.find(v => /google|android|samsung|natural/i.test(v.name));
+    if (multiEngine) return multiEngine;
     return null;
   }
 
-  // 7. Default system voice for English
+  // 8. Default system voice for English
   return voices.find(v => v.default) || voices[0] || null;
+}
+
+/**
+ * Splits text into natural sentence/clause chunks under maxLen (default ~160 chars).
+ * Prevents Chromium, Safari, and mobile SpeechSynthesis network buffer overflows on long Indic text.
+ */
+export function chunkSpeechText(text: string, maxLen = 160): string[] {
+  if (!text || text.length <= maxLen) return [text.trim()];
+
+  // Split by Indic and standard sentence delimiters: ।, ?, !, ., \n
+  const rawSentences = text.split(/(?<=[।?!.\n])\s+/);
+  const chunks: string[] = [];
+  let current = '';
+
+  for (const s of rawSentences) {
+    const trimmed = s.trim();
+    if (!trimmed) continue;
+
+    if (!current) {
+      current = trimmed;
+    } else if ((current + ' ' + trimmed).length <= maxLen) {
+      current += ' ' + trimmed;
+    } else {
+      chunks.push(current);
+      current = trimmed;
+    }
+  }
+  if (current) chunks.push(current);
+
+  // If any individual chunk is still too long, split at comma or semicolon
+  const finalChunks: string[] = [];
+  for (const chunk of chunks) {
+    if (chunk.length <= maxLen) {
+      finalChunks.push(chunk);
+    } else {
+      const subParts = chunk.split(/(?<=[,;])\s+/);
+      let subCurrent = '';
+      for (const p of subParts) {
+        if (!subCurrent) {
+          subCurrent = p;
+        } else if ((subCurrent + ' ' + p).length <= maxLen) {
+          subCurrent += ' ' + p;
+        } else {
+          finalChunks.push(subCurrent);
+          subCurrent = p;
+        }
+      }
+      if (subCurrent) finalChunks.push(subCurrent);
+    }
+  }
+
+  return finalChunks.length ? finalChunks : [text.trim()];
 }

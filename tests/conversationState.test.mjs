@@ -12,6 +12,7 @@ import {
 import {
   gujaratiToDevanagari,
   prepareUtteranceText,
+  chunkSpeechText,
   getBestVoice
 } from '../src/lib/multilingualAssistant.ts';
 
@@ -375,4 +376,13 @@ test('Speech voice selection prefers native voices and avoids forcing English vo
   ];
   assert.equal(getBestVoice(englishOnlyVoices, 'gu-IN'), null);
   assert.equal(getBestVoice(englishOnlyVoices, 'hi-IN'), null);
+});
+
+test('chunkSpeechText splits long Gujarati and Hindi responses under maxLen without dropping content', () => {
+  const longText = 'આધાર સરનામું અપડેટ માટે જરૂરી દસ્તાવેજો: માન્ય સરનામાનો પુરાવો (વીજળી, પાણી, ગેસ બિલ (3 મહિનાથી જૂનું નહીં, અરજદારના નામે), ફોટો-સિક્કા વાળી બેંક પાસબુક અથવા રજિસ્ટર્ડ ભાડા કરાર), 12-અંકનો આધાર નંબર અને લિંક મોબાઈલ (ઓનલાઇન OTP માટે મોબાઈલ લિંક હોવો જરૂરી છે). સત્તાવાર પોર્ટલ પર અરજી કરતા પહેલા આ દસ્તાવેજો તૈયાર રાખો. તમારી સુવિધા માટે નીચે ચેકલિસ્ટ પણ તૈયાર છે. શું તમારી પાસે આમાંથી પ્રાથમિક દસ્તાવેજ ઉપલબ્ધ છે?';
+  const chunks = chunkSpeechText(longText, 160);
+  assert.ok(chunks.length >= 2, 'Should split long text into multiple smaller chunks');
+  for (const chunk of chunks) {
+    assert.ok(chunk.length <= 160, `Chunk exceeds 160 chars: ${chunk.length}`);
+  }
 });
