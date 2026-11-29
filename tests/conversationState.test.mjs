@@ -239,7 +239,7 @@ test('Service switching recognizes another supported service mid-conversation an
   let switchResult = processConversationTurn(birthState, 'how to update the Aadhaar card', mockBirthService, 'English');
   assert.equal(switchResult.nextState.serviceId, 'aadhaar-address-update', 'Must switch service to Aadhaar when citizen asks how to update Aadhaar card from birth certificate section');
   assert.match(switchResult.replyText, /Switched to.*Aadhaar/i);
-  assert.match(switchResult.replyText, /address proof/i);
+  assert.match(switchResult.replyText, /Document-based proof|Address Update/i);
 });
 
 test('Missing document guidance for Birth Certificate when citizen lacks hospital discharge slip', () => {
@@ -272,6 +272,25 @@ test('Missing document guidance for Birth Certificate when citizen lacks hospita
   // Must provide specific next steps for obtaining the missing document
   assert.ok(result.nextState.nextSteps.some(s => s.includes('Medical Records Department') || s.includes('MRD')));
   assert.ok(result.nextState.nextSteps.some(s => s.includes('Non-Availability Certificate') || s.includes('Affidavit') || s.includes('SDM')));
+});
+
+test('Direct informational queries (documents, how to apply) answer in fluent Gujarati or Hindi when language is selected', () => {
+  // Gujarati query
+  let gujState = createInitialConversationState('birth-certificate', 'Gujarati');
+  let gujResult = processConversationTurn(gujState, 'જન્મ પ્રમાણપત્ર માટે કયા દસ્તાવેજ જોઈએ?', mockBirthService, 'Gujarati');
+  assert.match(gujResult.replyText, /જરૂરી દસ્તાવેજો|દસ્તાવેજ/);
+  assert.match(gujResult.replyText, /ચેકલિસ્ટ પણ તૈયાર છે/);
+  assert.ok(gujResult.nextState.personalizedDocuments.length > 0);
+
+  // Gujarati query in English/Gujlish letters ("how to apply for birth certificate")
+  let gujResult2 = processConversationTurn(gujState, 'how to apply for birth certificate', mockBirthService, 'Gujarati');
+  assert.match(gujResult2.replyText, /અરજી કરવાના પગલાં/);
+
+  // Hindi query
+  let hinState = createInitialConversationState('aadhaar-address-update', 'Hindi');
+  let hinResult = processConversationTurn(hinState, 'दस्तावेज़ क्या चाहिए?', mockAadhaarService, 'Hindi');
+  assert.match(hinResult.replyText, /आवश्यक दस्तावेज़/);
+  assert.match(hinResult.replyText, /चेकलिस्ट भी तैयार है/);
 });
 
 test('Start over resets conversation state cleanly', () => {

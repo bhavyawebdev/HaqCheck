@@ -1,5 +1,5 @@
 import type { ServiceItem } from '../types.ts';
-import type { SupportedLanguage } from './multilingualAssistant.ts';
+import { buildLocalizedAnswer, type SupportedLanguage } from './multilingualAssistant.ts';
 import { SERVICES } from '../data/servicesData.ts';
 
 export type DocumentStatus = 'available' | 'missing' | 'unconfirmed' | 'conditional';
@@ -144,6 +144,54 @@ export function processConversationTurn(
   }
 
   const resolvedService = (SERVICES || []).find(s => s.id === activeState.serviceId) || targetService;
+
+  // 3. Direct Informational Questions (Documents, How-to/Application Steps, Fees, Official Portal)
+  const isInitialServiceRequest = /^(i\s+want\s+to|i\s+need\s+to|need\s+to|want\s+to|need)\s+(update|apply|change)\b/i.test(text) ||
+    /^(need\s+address\s+update|update\s+aadhaar|aadhaar\s+update|address\s+update|update\s+my\s+aadhaar\s+address)$/i.test(text) ||
+    /^(मुझे|હું)\s/i.test(text);
+
+  const isDirectInfoQuery = !detectAffirmative(text) && !detectNegative(text) && !isInitialServiceRequest &&
+    (
+      /doc|docs|document|documents|proof|proofs|paper|papers|kya\s*chahiye|dastavej|dastavez|कागज़|कागज|कागजात|दस्तावेज|दस्तावेज़|प्रमाण|चाहिए|દસ્તાવેજ|પુરાવા|પુરાવો|કાગળ|જોઈએ/i.test(lower) ||
+      /how\s*(do|can|to|would)\s*i?\s*(apply|register|get|update|change)|kaise\s*(apply|kare|karna|hoga|karein)|કેવી\s*રીતે|કઈ\s*રીતે|અરજી\s*કેવી\s*રીતે|आवेदन\s*कैसे|પ્રક્રિયા|प्रक्रिया|तरीકા|तरीका|પગલાં/i.test(lower) ||
+      /fee|fees|cost|charge|charges|price|kitna|kitni|paise|खर्च|फीस|शुल्क|कितना|દર|રૂપિયા|પૈસા|કેટલા/i.test(lower) ||
+      /portal|website|site|where\s+to\s+apply|kahan|ક્યાં|પોર્ટલ|વેબસાઇટ|कहाँ|पोर्टल/i.test(lower)
+    );
+
+  if (isDirectInfoQuery) {
+    const directAnswer = buildLocalizedAnswer(resolvedService, text, normalizedLang);
+    const docsList = resolvedService.requiredDocuments || [];
+    const personalizedDocs: PersonalizedDocumentItem[] = docsList.map((doc, idx) => ({
+      id: `${resolvedService.id}-doc-${idx}`,
+      name: doc.name,
+      details: doc.details,
+      status: 'unconfirmed',
+      isPrimary: doc.isPrimary
+    }));
+    const stepsList = resolvedService.applicationProcess || [];
+    const nextSteps = stepsList.map(s => s.description || (s as any).text || String(s));
+
+    const checklistPrompt: Record<SupportedLanguage, string> = {
+      Hindi: ' आपकी सुविधा के लिए नीचे चेकलिस्ट भी तैयार है। क्या आपके पास इनमें से प्राथमिक दस्तावेज़ उपलब्ध हैं?',
+      Gujarati: ' તમારી સુવિધા માટે નીચે ચેકલિસ્ટ પણ તૈયાર છે. શું તમારી પાસે આમાંથી પ્રાથમિક દસ્તાવેજ ઉપલબ્ધ છે?',
+      English: ' For your convenience, the checklist is ready below. Do you have the primary required document available?'
+    };
+
+    const finalAnswer = (switchPrefix ? switchPrefix : '') + directAnswer + checklistPrompt[normalizedLang];
+
+    return {
+      replyText: finalAnswer,
+      nextState: {
+        ...activeState,
+        serviceId: resolvedService.id,
+        language: normalizedLang,
+        stage: 'asking-own-proof',
+        previousQuestionId: 'q-std-proof',
+        personalizedDocuments: personalizedDocs,
+        nextSteps
+      }
+    };
+  }
 
   // 3. Aadhaar Address Update - Comprehensive Deterministic State Machine (Journeys A & B)
   if (resolvedService?.id?.includes('aadhaar')) {

@@ -1,4 +1,4 @@
-import { ServiceItem } from '../types';
+import type { ServiceItem } from '../types.ts';
 
 export type SupportedLanguage = 'English' | 'Hindi' | 'Gujarati';
 
