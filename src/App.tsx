@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { AudioLines, Menu, X, Mic } from 'lucide-react';
 import { Home, Directory, Guide, Assistant } from './product';
 import { SERVICES } from './data/servicesData';
@@ -23,10 +23,44 @@ export default function App() {
   }));
 
   const path = currentUrl.pathname;
+  const hash = currentUrl.hash;
   const searchParams = new URLSearchParams(currentUrl.search);
   const id = searchParams.get('service');
   const service = SERVICES.find(s => s.id === id) || SERVICES[0];
   const known = ['/', '/services', '/guidance', '/assistant'].includes(path);
+
+  // Active section spy for Landing Page (distinguishing Home vs How it works)
+  const [activeSection, setActiveSection] = useState<'top' | 'how-it-works'>('top');
+  const isScrollingToRef = useRef(false);
+
+  useEffect(() => {
+    if (path !== '/') return;
+
+    let ticking = false;
+    const handleScroll = () => {
+      if (isScrollingToRef.current) return;
+      if (!ticking) {
+        window.requestAnimationFrame(() => {
+          const el = document.getElementById('how-it-works');
+          if (el) {
+            const rect = el.getBoundingClientRect();
+            if (rect.top <= 250 && rect.bottom >= 150) {
+              setActiveSection('how-it-works');
+            } else {
+              setActiveSection('top');
+            }
+          } else {
+            setActiveSection('top');
+          }
+          ticking = false;
+        });
+        ticking = true;
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [path]);
 
   // Sync state on browser back/forward buttons (popstate)
   useEffect(() => {
@@ -45,20 +79,49 @@ export default function App() {
   const navigate = useCallback((to: string) => {
     setMenu(false);
 
-    // Hash-only on same page
-    if (to.startsWith('#')) {
-      const el = document.getElementById(to.substring(1));
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth' });
-        window.history.pushState(null, '', to);
-      }
-      return;
-    }
-
     const url = new URL(to, window.location.origin);
     const newPath = url.pathname.replace(/\/$/, '') || '/';
     const newSearch = url.search;
     const newHash = url.hash;
+
+    // Smooth navigation for #how-it-works
+    if (newHash === '#how-it-works') {
+      setActiveSection('how-it-works');
+      isScrollingToRef.current = true;
+
+      window.history.pushState(null, '', to);
+      setCurrentUrl({
+        pathname: newPath,
+        search: newSearch,
+        hash: newHash
+      });
+
+      const el = document.getElementById('how-it-works');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth' });
+      }
+      setTimeout(() => {
+        isScrollingToRef.current = false;
+      }, 700);
+      return;
+    }
+
+    // Navigating to Home root
+    if (newPath === '/' && !newHash) {
+      setActiveSection('top');
+      isScrollingToRef.current = true;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.history.pushState(null, '', to);
+      setCurrentUrl({
+        pathname: newPath,
+        search: newSearch,
+        hash: newHash
+      });
+      setTimeout(() => {
+        isScrollingToRef.current = false;
+      }, 700);
+      return;
+    }
 
     window.history.pushState(null, '', to);
     setCurrentUrl({
@@ -66,14 +129,7 @@ export default function App() {
       search: newSearch,
       hash: newHash
     });
-
-    if (newHash === '#how-it-works') {
-      setTimeout(() => {
-        document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' });
-      }, 50);
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   // Intercept local <a> clicks for seamless client-side SPA navigation
@@ -97,16 +153,6 @@ export default function App() {
     }
 
     if (href === '#content') return;
-
-    if (href.startsWith('#')) {
-      e.preventDefault();
-      const el = document.getElementById(href.substring(1));
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth' });
-        window.history.pushState(null, '', href);
-      }
-      return;
-    }
 
     e.preventDefault();
     navigate(href);
@@ -145,9 +191,24 @@ export default function App() {
           <a href="#content" className="skip">Skip to content</a>
           <a href="/" aria-label="HaqCheck home"><Brand /></a>
           <nav className="desktop-nav" aria-label="Main navigation">
-            <a href="/" aria-current={path === '/' ? 'page' : undefined}>Home</a>
-            <a href="/services" aria-current={path === '/services' || path === '/guidance' ? 'page' : undefined}>Services</a>
-            <a href="/#how-it-works">How it works</a>
+            <a
+              href="/"
+              aria-current={path === '/' && activeSection === 'top' ? 'page' : undefined}
+            >
+              Home
+            </a>
+            <a
+              href="/services"
+              aria-current={path === '/services' || path === '/guidance' ? 'page' : undefined}
+            >
+              Services
+            </a>
+            <a
+              href="/#how-it-works"
+              aria-current={path === '/' && activeSection === 'how-it-works' ? 'page' : undefined}
+            >
+              How it works
+            </a>
           </nav>
           <div className="header-actions">
             <a className="button primary header-cta" href="/assistant">
@@ -168,10 +229,32 @@ export default function App() {
         {menu && (
           <nav id="mobile-nav" className="mobile-nav-drawer" aria-label="Mobile navigation">
             <div className="wrap mobile-nav-content">
-              <a href="/" className={path === '/' ? 'active' : ''} onClick={() => setMenu(false)}>Home</a>
-              <a href="/services" className={path === '/services' || path === '/guidance' ? 'active' : ''} onClick={() => setMenu(false)}>Services</a>
-              <a href="/#how-it-works" onClick={() => setMenu(false)}>How it works</a>
-              <a href="/assistant" className={'mobile-nav-cta ' + (path === '/assistant' ? 'active' : '')} onClick={() => setMenu(false)}>
+              <a
+                href="/"
+                className={path === '/' && activeSection === 'top' ? 'active' : ''}
+                onClick={() => setMenu(false)}
+              >
+                Home
+              </a>
+              <a
+                href="/services"
+                className={path === '/services' || path === '/guidance' ? 'active' : ''}
+                onClick={() => setMenu(false)}
+              >
+                Services
+              </a>
+              <a
+                href="/#how-it-works"
+                className={path === '/' && activeSection === 'how-it-works' ? 'active' : ''}
+                onClick={() => setMenu(false)}
+              >
+                How it works
+              </a>
+              <a
+                href="/assistant"
+                className={'mobile-nav-cta ' + (path === '/assistant' ? 'active' : '')}
+                onClick={() => setMenu(false)}
+              >
                 <Mic size={17} /> Ask HaqCheck
               </a>
             </div>
