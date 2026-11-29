@@ -17,6 +17,7 @@ docker compose up --build
 - **Mapped Port**: Open [http://localhost:3000](http://localhost:3000) in your browser.
 - The container builds the production bundle and serves it via Nginx with single-page application (SPA) routing fallback on port `3000:80`.
 - To stop the container:
+
 ```bash
 docker compose down
 ```
@@ -41,12 +42,13 @@ npm run build
 ## 3. Four Core Screens & Scope
 
 In accordance with Hackathon Round 2 scope lock:
+
 1. **Landing Page (`/`)**: Value proposition, service shortcuts, and interactive "How it works" civic walkthrough.
 2. **Government Service Discovery (`/services`)**: Searchable, categorised catalog (Aadhaar address update, Non-Creamy Layer OBC certificate, Birth certificate registration, Ration card addition, Electricity name transfer) with keyword filtering.
 3. **Voice Assistant Workspace (`/assistant?service=<id>`)**: Voice-first conversation workspace featuring centered microphone with pulsing audio indicators, multilingual language selection (English, हिन्दी, ગુજરાતી), live speech-to-text transcriptions, read-aloud voice output, and keyboard typing fallback.
 4. **Personalised Guidance & Document Checklist (`/guidance?service=<id>`)**: Interactive document readiness checklist with completion progress, required proofs, official portals, application stages, and printer-friendly view.
 
-*Ready, listening, processing, speaking, and permission-denied are states of the assistant component, not separate screens.*
+_Ready, listening, processing, speaking, and permission-denied are states of the assistant component, not separate screens._
 
 ---
 
