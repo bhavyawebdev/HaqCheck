@@ -40,6 +40,21 @@ const mockRationService = {
   ]
 };
 
+const mockBirthService = {
+  id: 'birth-certificate',
+  title: 'Birth Certificate Registration',
+  category: 'Certificates',
+  summary: 'Official registration of birth',
+  requiredDocuments: [
+    { name: 'Hospital Discharge Birth Slip', details: 'Form 1 issued by hospital', isPrimary: true },
+    { name: 'Parents ID Proof', details: 'Aadhaar of father and mother' }
+  ],
+  applicationProcess: [
+    { step: 1, description: 'Collect birth slip from hospital' },
+    { step: 2, description: 'Submit on civil registration portal' }
+  ]
+};
+
 test('Affirmative and negative detection works across English, Hindi, and Gujarati', () => {
   // English
   assert.equal(detectAffirmative('yes I have it'), true);
@@ -215,6 +230,48 @@ test('Service switching recognizes another supported service mid-conversation an
   let result = processConversationTurn(state, 'Actually, I want to know about ration card', mockAadhaarService, 'English');
   assert.equal(result.nextState.serviceId, 'ration-card-update');
   assert.match(result.replyText, /Switched to.*Ration/i);
+
+  // Cross-service switch: While in birth-certificate asking for discharge slip, citizen asks how to update Aadhaar card
+  let birthState = {
+    ...createInitialConversationState('birth-certificate', 'English'),
+    stage: 'asking-own-proof'
+  };
+  let switchResult = processConversationTurn(birthState, 'how to update the Aadhaar card', mockBirthService, 'English');
+  assert.equal(switchResult.nextState.serviceId, 'aadhaar-address-update', 'Must switch service to Aadhaar when citizen asks how to update Aadhaar card from birth certificate section');
+  assert.match(switchResult.replyText, /Switched to.*Aadhaar/i);
+  assert.match(switchResult.replyText, /address proof/i);
+});
+
+test('Missing document guidance for Birth Certificate when citizen lacks hospital discharge slip', () => {
+  let state = createInitialConversationState('birth-certificate', 'English');
+  assert.equal(state.stage, 'initial');
+
+  // Turn 1: Initial query
+  let result = processConversationTurn(state, 'I need to apply for a birth certificate', mockBirthService, 'English');
+  assert.equal(result.nextState.stage, 'asking-own-proof');
+  assert.match(result.replyText, /hospital discharge/i);
+
+  // Turn 2: Citizen does NOT have the hospital discharge slip
+  state = result.nextState;
+  result = processConversationTurn(state, 'No, I do not have the hospital discharge slip', mockBirthService, 'English');
+  assert.equal(result.nextState.stage, 'completed');
+  assert.equal(result.nextState.circumstances.hasOwnProof, false);
+
+  // Must provide exact actionable steps in spoken text: Medical Records Department (MRD) duplicate slip or SDM delayed order & NAC
+  assert.match(result.replyText, /Medical Records Department|MRD/i);
+  assert.match(result.replyText, /Non-Availability Certificate|NAC|SDM/i);
+
+  // Checklist must contain the missing duplicate slip and alternative certificates
+  const missingDoc = result.nextState.personalizedDocuments.find(d => d.id === 'birth-missing-slip');
+  assert.ok(missingDoc, 'Must list missing duplicate discharge slip in checklist');
+  assert.equal(missingDoc.status, 'missing');
+
+  const nacDoc = result.nextState.personalizedDocuments.find(d => d.id === 'birth-nac');
+  assert.ok(nacDoc, 'Must list Non-Availability Certificate in checklist');
+
+  // Must provide specific next steps for obtaining the missing document
+  assert.ok(result.nextState.nextSteps.some(s => s.includes('Medical Records Department') || s.includes('MRD')));
+  assert.ok(result.nextState.nextSteps.some(s => s.includes('Non-Availability Certificate') || s.includes('Affidavit') || s.includes('SDM')));
 });
 
 test('Start over resets conversation state cleanly', () => {

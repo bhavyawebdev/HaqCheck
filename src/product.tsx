@@ -598,6 +598,7 @@ export function Assistant({ service }: { service: ServiceItem }) {
           })
         );
       } catch {}
+      setShowGuide(true);
     }
 
     const answer = turnResult.replyText;
@@ -836,10 +837,26 @@ export function Assistant({ service }: { service: ServiceItem }) {
                   <span>{m.role === 'user' ? (language === 'Hindi' ? 'आप' : language === 'Gujarati' ? 'તમે' : 'You') : 'HaqCheck'}</span>
                   <p>{m.text}</p>
                   {m.role === 'assistant' && (
-                    <button className="read-button" onClick={() => read(m.text, m.lang)}>
-                      <Volume2 size={15} />
-                      {m.lang === 'hi-IN' ? 'सुनें (हिन्दी)' : m.lang === 'gu-IN' ? 'સાંભળો (ગુજરાતી)' : 'Read aloud'}
-                    </button>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
+                      <button className="read-button" onClick={() => read(m.text, m.lang)}>
+                        <Volume2 size={15} />
+                        {m.lang === 'hi-IN' ? 'सुनें (हिन्दी)' : m.lang === 'gu-IN' ? 'સાંભળો (ગુજરાતી)' : 'Read aloud'}
+                      </button>
+                      {(m.text.includes('चेकलिस्ट') || m.text.includes('checklist') || m.text.includes('ચેકલિસ્ટ')) && (
+                        <button
+                          className="read-button"
+                          onClick={() => {
+                            setShowGuide(true);
+                            setTimeout(() => {
+                              guideRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+                            }, 50);
+                          }}
+                        >
+                          <FileCheck2 size={15} />
+                          {m.lang === 'hi-IN' ? 'चेकलिस्ट देखें ↓' : m.lang === 'gu-IN' ? 'ચેકલિસ્ટ જુઓ ↓' : 'View checklist ↓'}
+                        </button>
+                      )}
+                    </div>
                   )}
                 </article>
               ))
@@ -1047,7 +1064,7 @@ export function Assistant({ service }: { service: ServiceItem }) {
 
       {showGuide && (
         <div id="documents" ref={guideRef} className="inline-guide">
-          <Guide key={active.id} service={active} embedded />
+          <Guide key={active.id + '-' + (conversationState.personalizedDocuments.length ? 'pers' : 'gen') + '-' + conversationState.stage} service={active} embedded />
         </div>
       )}
     </div>

@@ -114,11 +114,21 @@ export function processConversationTurn(
   const detectedServiceId = detectSupportedServiceRequest(text);
   let activeState = currentState;
   let switchPrefix = '';
+
+  const hasSwitchQuestionAction = /\b(how to|how do|update|apply|change|process|steps|procedure|correction|transfer|want to|need to|tell me|know about|guide|switch|instead|kaise|kare|karein|banaye|badle|batao|दूसरा|બદલવું|કરવું|કેવી રીતે|બીજું|વિશે|બારે में)\b/i.test(text);
+
+  const isAnsweringAddressProof = currentState.serviceId.includes('aadhaar') &&
+    currentState.stage === 'asking-own-proof' &&
+    detectAffirmative(text) &&
+    !/\b(how|kaise|apply|transfer|કેવી રીતે)\b/i.test(text);
+
   const isSwitchIntent =
-    currentState.stage === 'initial' ||
-    currentState.stage === 'completed' ||
-    currentState.stage === 'clarifying' ||
-    /\b(switch to|change to|know about|tell me about|guide me for|instead|बारे में|વિશે|બદલો|दूसरा)\b/i.test(text);
+    (currentState.stage === 'initial' ||
+     currentState.stage === 'completed' ||
+     currentState.stage === 'clarifying' ||
+     hasSwitchQuestionAction ||
+     (detectedServiceId && !currentState.serviceId.includes(detectedServiceId))) &&
+    !isAnsweringAddressProof;
 
   if (detectedServiceId && detectedServiceId !== currentState.serviceId && isSwitchIntent) {
     activeState = createInitialConversationState(detectedServiceId, normalizedLang);
@@ -476,12 +486,30 @@ function handleStandardServiceTurn(
   }
 
   const hasProof = isYes;
+
+  // When citizen lacks the primary required document, provide exact actionable steps to apply/obtain it
+  if (!hasProof) {
+    const missingGuidance = getMissingDocumentGuidance(service.id, lang);
+    return {
+      replyText: missingGuidance.replyText,
+      nextState: {
+        ...state,
+        stage: 'completed',
+        previousQuestionId: 'q-complete',
+        answeredQuestions: { ...state.answeredQuestions, 'q-std-proof': 'no' },
+        circumstances: { ...state.circumstances, hasOwnProof: false },
+        personalizedDocuments: missingGuidance.docs,
+        nextSteps: missingGuidance.nextSteps
+      }
+    };
+  }
+
   const docsList = service.requiredDocuments || [];
   const personalizedDocs: PersonalizedDocumentItem[] = docsList.map((doc, idx) => ({
     id: `${service.id}-doc-${idx}`,
     name: doc.name,
     details: doc.details,
-    status: idx === 0 ? (hasProof ? 'available' : 'missing') : 'unconfirmed',
+    status: idx === 0 ? 'available' : 'unconfirmed',
     isPrimary: doc.isPrimary
   }));
 
@@ -489,15 +517,9 @@ function handleStandardServiceTurn(
   const nextSteps = stepsList.map(s => s.description || (s as any).text || String(s));
 
   const replyText: Record<SupportedLanguage, string> = {
-    Hindi: hasProof
-      ? `बहुत अच्छा! आपकी ${service.title} चेकलिस्ट तैयार है। आपके प्राथमिक दस्तावेज़ उपलब्ध हैं। नीचे दी गई चेकलिस्ट के अनुसार पोर्टल पर आवेदन करें।`
-      : `कृपया ध्यान दें: ${service.title} के लिए प्राथमिक दस्तावेज़ आवश्यक हैं। यदि उपलब्ध नहीं हैं, तो पहले संबंधित विभाग से प्रमाण प्राप्त करें। नीचे चेकलिस्ट देखें।`,
-    Gujarati: hasProof
-      ? `ખૂબ સરસ! તમારી ${service.title} ચેકલિસ્ટ તૈયાર છે. તમારા પ્રાથમિક દસ્તાવેજો ઉપલબ્ધ છે. નીચે આપેલ માર્ગદર્શન મુજબ અરજી કરો.`
-      : `કૃપા કરીને નોંધ લો: ${service.title} માટે મુખ્ય દસ્તાવેજ જરૂરી છે. જો ન હોય, તો પહેલાં તે મેળવી લો. નીચે વિગતો જુઓ.`,
-    English: hasProof
-      ? `Great! Your personalized checklist for ${service.title} is ready with your primary documents verified. You can now follow the steps below.`
-      : `Please note: The primary document is required for ${service.title}. If missing, you must obtain it from the issuing department first. See your checklist below.`
+    Hindi: `बहुत अच्छा! आपकी ${service.title} चेकलिस्ट तैयार है। आपके प्राथमिक दस्तावेज़ उपलब्ध हैं। नीचे दी गई चेकलिस्ट के अनुसार पोर्टल पर आवेदन करें।`,
+    Gujarati: `ખૂબ સરસ! તમારી ${service.title} ચેકલિસ્ટ તૈયાર છે. તમારા પ્રાથમિક દસ્તાવેજો ઉપલબ્ધ છે. નીચે આપેલ માર્ગદર્શન મુજબ અરજી કરો.`,
+    English: `Great! Your personalized checklist for ${service.title} is ready with your primary documents verified. You can now follow the steps below.`
   };
 
   return {
@@ -506,10 +528,207 @@ function handleStandardServiceTurn(
       ...state,
       stage: 'completed',
       previousQuestionId: 'q-complete',
-      answeredQuestions: { ...state.answeredQuestions, 'q-std-proof': hasProof ? 'yes' : 'no' },
-      circumstances: { ...state.circumstances, hasOwnProof: hasProof },
+      answeredQuestions: { ...state.answeredQuestions, 'q-std-proof': 'yes' },
+      circumstances: { ...state.circumstances, hasOwnProof: true },
       personalizedDocuments: personalizedDocs,
       nextSteps
     }
   };
+}
+
+function getMissingDocumentGuidance(
+  serviceId: string,
+  lang: SupportedLanguage
+): {
+  replyText: string;
+  docs: PersonalizedDocumentItem[];
+  nextSteps: string[];
+} {
+  switch (serviceId) {
+    case 'birth-certificate': {
+      const replyText: Record<SupportedLanguage, string> = {
+        Hindi: 'यदि आपके पास अस्पताल की डिस्चार्ज स्लिप नहीं है, तो दो विकल्प हैं: 1. यदि जन्म अस्पताल में हुआ था, तो अस्पताल के मेडिकल रिकॉर्ड विभाग (MRD) से माता के प्रवेश विवरण देकर प्रमाणित डुप्लीकेट बर्थ स्लिप प्राप्त करें। 2. यदि जन्म घर पर हुआ था या अस्पताल बंद है, तो रजिस्ट्रार/नगर पालिका से नॉन-अवेलेबिलिटी सर्टिफिकेट (NAC) प्राप्त करें, नोटरी हलफनामा तैयार करें और एसडीएम (SDM) से धारा 13(3) के तहत विलंबित जन्म पंजीकरण आदेश प्राप्त करें। नीचे आपकी चरणबद्ध प्रक्रिया और चेकलिस्ट तैयार है।',
+        Gujarati: 'જો તમારી પાસે હોસ્પિટલની જન્મ ડિસ્ચાર્જ સ્લિપ ન હોય, તો બે રસ્તા છે: 1. જો જન્મ હોસ્પિટલમાં થયો હોય, તો હોસ્પિટલના રેકોર્ડ વિભાગ (MRD) માંથી માતાની વિગતો આપીને પ્રમાણિત ડુપ્લિકેટ બર્થ સ્લિપ મેળવો. 2. જો ઘરે જન્મ થયો હોય કે હોસ્પિટલ બંધ હોય, તો સ્થાનિક રજિસ્ટ્રાર પાસેથી નોન-અવેલેબિલિટી સર્ટિફિકેટ (NAC) મેળવો, સોગંદનામું કરો અને એસડીએમ (SDM) પાસેથી વિલંબિત જન્મ નોંધણી હુકમ કરાવો. નીચે વિગતવાર ચેકલિસ્ટ તૈયાર છે.',
+        English: 'If you do not have the hospital discharge slip, here are the official procedures: 1. If delivered in a hospital, visit the Medical Records Department (MRD) with mother admission date and parents\' Aadhaar to request a certified duplicate discharge slip. 2. If a home birth or hospital records are untraceable, obtain a Non-Availability Certificate (NAC) from the local Registrar, prepare a notarized birth affidavit, and obtain an SDM delayed birth registration order under Section 13(3) of the RBD Act. I have prepared your step-by-step checklist below.'
+      };
+
+      const docs: PersonalizedDocumentItem[] = [
+        {
+          id: 'birth-missing-slip',
+          name: lang === 'Hindi' ? 'अस्पताल डुप्लीकेट डिस्चार्ज स्लिप / फॉर्म 1' : lang === 'Gujarati' ? 'હોસ્પિટલ ડુપ્લિકેટ ડિસ્ચાર્જ સ્લિપ / ફોર્મ 1' : 'Hospital Duplicate Discharge Slip / Form 1 Birth Intimation',
+          details: lang === 'Hindi' ? 'अस्पताल के मेडिकल रिकॉर्ड विभाग (MRD) से माता के प्रवेश विवरण देकर प्राप्त करें।' : lang === 'Gujarati' ? 'હોસ્પિટલના MRD વિભાગમાંથી માતાની વિગતો આપીને મેળવો.' : 'Apply at hospital Medical Records Department (MRD) with mother admission date and parents\' Aadhaar.',
+          status: 'missing',
+          isPrimary: true
+        },
+        {
+          id: 'birth-parents-id',
+          name: lang === 'Hindi' ? 'माता-पिता का आधार कार्ड और विवाह प्रमाण पत्र' : lang === 'Gujarati' ? 'માતા-પિતાનું આધાર કાર્ડ અને લગ્ન નોંધણી દાખલો' : 'Parents\' Aadhaar Cards & Marriage Certificate',
+          details: lang === 'Hindi' ? 'माता-पिता की पहचान और संबंध सत्यापन हेतु।' : lang === 'Gujarati' ? 'માતા-પિતાની ઓળખ અને સંબંધની ચકાસણી માટે.' : 'Identity and parentage verification documents.',
+          status: 'available',
+          isPrimary: true
+        },
+        {
+          id: 'birth-nac',
+          name: lang === 'Hindi' ? 'नॉन-अवेलेबिलिटी सर्टिफिकेट (NAC / अप्राप्यता प्रमाण पत्र)' : lang === 'Gujarati' ? 'નોન-અવેલેબિલિટી સર્ટિફિકેટ (NAC)' : 'Non-Availability Certificate (NAC)',
+          details: lang === 'Hindi' ? 'यदि 1 वर्ष से अधिक समय से जन्म पंजीकृत नहीं है, तो नगर पालिका/तहसील रजिस्ट्रार से प्राप्त करें।' : lang === 'Gujarati' ? 'જો 1 વર્ષ પછી નોંધણી ન હોય, તો સ્થાનિક રજિસ્ટ્રાર પાસેથી મેળવો.' : 'Issued by Municipal Corporation / Taluka Registrar if birth was unrecorded after 1 year.',
+          status: 'conditional'
+        },
+        {
+          id: 'birth-sdm-order',
+          name: lang === 'Hindi' ? 'एसडीएम (SDM) विलंबित जन्म पंजीकरण आदेश और शपथ पत्र' : lang === 'Gujarati' ? 'એસડીએમ (SDM) વિલંબિત જન્મ નોંધણી હુકમ અને સોગંદનામું' : 'SDM Delayed Birth Registration Order & Notarized Affidavit',
+          details: lang === 'Hindi' ? 'आरबीडी अधिनियम की धारा 13(3) के तहत उप-विभागीय मजिस्ट्रेट द्वारा जारी आदेश।' : lang === 'Gujarati' ? 'RBD કાયદાની કલમ 13(3) હેઠળ એક્ઝિક્યુટિવ મેજિસ્ટ્રેટનો હુકમ.' : 'Executive Magistrate / SDM order required under Section 13(3) of RBD Act if hospital slip is unavailable.',
+          status: 'conditional'
+        }
+      ];
+
+      const nextSteps = [
+        lang === 'Hindi' ? 'अस्पताल से डुप्लीकेट स्लिप मांगें: जिस अस्पताल में जन्म हुआ, वहां के मेडिकल रिकॉर्ड विभाग (MRD) में माता के प्रवेश विवरण देकर प्रमाणित डुप्लीकेट स्लिप का आवेदन करें।' : lang === 'Gujarati' ? 'હોસ્પિટલમાંથી ડુપ્લિકેટ સ્લિપ મેળવો: જન્મ હોસ્પિટલના MRD વિભાગમાં માતાની વિગતો આપીને પ્રમાણિત ડુપ્લિકેટ સ્લિપ મેળવો.' : 'Request Hospital Duplicate Slip: Visit the Medical Records Department (MRD) of the delivery hospital with mother\'s admission details to request a certified duplicate discharge slip.',
+        lang === 'Hindi' ? 'यदि घर पर जन्म हुआ या स्लिप अप्राप्य है: स्थानीय नगर निगम या ग्राम पंचायत रजिस्ट्रार से नॉन-अवेलेबिलिटी सर्टिफिकेट (NAC) प्राप्त करें।' : lang === 'Gujarati' ? 'જો ઘરે જન્મ થયો હોય: સ્થાનિક નગરપાલિકા કે તલાટી પાસેથી નોન-અવેલેબિલિટી સર્ટિફિકેટ (NAC) મેળવો.' : 'If Home Birth or Slip Untraceable: Apply for a Non-Availability Certificate (NAC) at the local Municipal Corporation or Gram Panchayat Registrar.',
+        lang === 'Hindi' ? 'नोटरी शपथ पत्र तैयार कराएं: ₹50 के स्टांप पेपर पर बच्चे के जन्म की तारीख, समय, स्थान और माता-पिता के विवरण का शपथ पत्र तैयार करें।' : lang === 'Gujarati' ? 'નોટરી સોગંદનામું કરો: ₹50 સ્ટેમ્પ પેપર પર બાળકની જન્મ તારીખ, સમય, સ્થળ અને માતા-પિતાની વિગતો દર્શાવતું સોગંદનામું કરાવો.' : 'Draft Sworn Birth Affidavit: Prepare a notarized affidavit on stamp paper stating the child\'s exact date, time, place of birth, and parents\' identity.',
+        lang === 'Hindi' ? 'एसडीएम (SDM) से आदेश प्राप्त करें: हलफनामा और NAC उप-मंडल मजिस्ट्रेट कार्यालय में जमा करके धारा 13(3) के तहत आदेश प्राप्त करें।' : lang === 'Gujarati' ? 'એસડીએમ (SDM) હુકમ મેળવો: સોગંદનામું અને NAC જમા કરાવી કલમ 13(3) હેઠળ વિલંબિત નોંધણીનો હુકમ મેળવો.' : 'Obtain SDM Order (Section 13(3)): Submit the affidavit and NAC to the Sub-Divisional Magistrate (SDM) / Executive Magistrate for a delayed registration order.',
+        lang === 'Hindi' ? 'रजिस्ट्रार कार्यालय में जमा करें: डुप्लीकेट स्लिप या एसडीएम आदेश को crsorgi.gov.in पर अपलोड करें या वार्ड रजिस्ट्रार को देकर आधिकारिक जन्म प्रमाण पत्र प्राप्त करें।' : lang === 'Gujarati' ? 'સત્તાવાર પોર્ટલ પર અરજી કરો: ડુપ્લિકેટ સ્લિપ અથવા એસડીએમ હુકમ crsorgi.gov.in પર જમા કરી જન્મ દાખલો મેળવો.' : 'Submit on Civil Registration System: Submit the duplicate slip or SDM order on crsorgi.gov.in or at the Ward Registrar office to receive the official Birth Certificate.'
+      ];
+
+      return { replyText: replyText[lang], docs, nextSteps };
+    }
+
+    case 'non-creamy-layer': {
+      const replyText: Record<SupportedLanguage, string> = {
+        Hindi: 'यदि आपके पास परिवार का आय प्रमाण पत्र या आईटीआर नहीं है, तो आपको पहले तलाटी आय प्रमाण पत्र (Form 8) बनवाना होगा। इसके लिए 3 वर्ष का आय शपथ पत्र और बिजली बिल स्थानीय तलाटी या डिजिटल गुजरात पोर्टल पर जमा करें। प्रमाण पत्र मिलने के बाद आप नॉन-क्रीमी लेयर के लिए आवेदन कर सकते हैं। नीचे चेकलिस्ट देखें।',
+        Gujarati: 'જો તમારી પાસે આવકનો દાખલો કે આઈટીઆર ન હોય, તો પહેલાં તલાટી આવકનો દાખલો (Form 8) મેળવવો પડશે. 3 વર્ષનું સોગંદનામું અને વીજળી બિલ સાથે તલાટી અથવા ડિજિટલ ગુજરાત પર અરજી કરો. દાખલો મળ્યા પછી નોન-ક્રીમી લેયર માટે અરજી કરો. નીચે ચેકલિસ્ટ જુઓ.',
+        English: 'If you do not have family income proof or ITR, you must obtain an official Talati/Tahsildar Income Certificate (Form 8) first. Submit a 3-year income affidavit, bank statements, and electricity bill to the local Talati or on Digital Gujarat. Once Form 8 is issued, you can apply for your Non-Creamy Layer certificate. Check your step-by-step checklist below.'
+      };
+
+      const docs: PersonalizedDocumentItem[] = [
+        {
+          id: 'ncl-income-cert',
+          name: lang === 'Hindi' ? 'तलाटी / तहसीलदार आय प्रमाण पत्र (Form 8)' : lang === 'Gujarati' ? 'તલાટી / મામલતદાર આવકનો દાખલો (Form 8)' : 'Talati / Tahsildar Income Certificate (Form 8)',
+          details: lang === 'Hindi' ? 'सभी स्रोतों से परिवार की वार्षिक आय ₹8 लाख से कम प्रमाणित करने वाला दस्तावेज़।' : lang === 'Gujarati' ? 'પરિવારની વાર્ષિક આવક ₹8 લાખથી ઓછી હોવાનું પ્રમાણપત્ર.' : 'Certifying family annual gross income from all sources is under ₹8 Lakh.',
+          status: 'missing',
+          isPrimary: true
+        },
+        {
+          id: 'ncl-affidavit',
+          name: lang === 'Hindi' ? 'पारिवारिक आय नोटरी शपथ पत्र (3 वर्ष)' : lang === 'Gujarati' ? 'કૌટુંબિક આવક સોગંદનામું (3 વર્ષ)' : 'Family Income Notarized Affidavit (3 Years)',
+          details: lang === 'Hindi' ? 'पिछले 3 वित्तीय वर्षों की कृषि और गैर-कृषि आय की स्व-घोषणा।' : lang === 'Gujarati' ? 'છેલ્લા 3 વર્ષની આવક દર્શાવતું સ્ટેમ્પ પેપર પર સોગંદનામું.' : 'Declaring 3 consecutive financial years agricultural and non-agricultural earnings.',
+          status: 'conditional'
+        },
+        {
+          id: 'ncl-caste-proof',
+          name: lang === 'Hindi' ? 'जाति प्रमाण (स्कूल लीविंग सर्टिफिकेट / पिता का जाति प्रमाण पत्र)' : lang === 'Gujarati' ? 'જાતિનો પુરાવો (શાળા છોડ્યાનું પ્રમાણપત્ર / પિતાનો જાતિ દાખલો)' : 'Caste Proof (School Leaving Certificate / Father\'s Caste Certificate)',
+          details: lang === 'Hindi' ? 'ओबीसी/एसईबीसी श्रेणी की पात्रता सत्यापित करने हेतु।' : lang === 'Gujarati' ? 'OBC/SEBC જાતિની ચકાસણી માટે.' : 'Verifying OBC/SEBC category entitlement.',
+          status: 'available',
+          isPrimary: true
+        },
+        {
+          id: 'ncl-ration-card',
+          name: lang === 'Hindi' ? 'राशन कार्ड और बिजली का बिल' : lang === 'Gujarati' ? 'રેશનકાર્ડ અને વીજળી બિલ' : 'Ration Card & Electricity Bill',
+          details: lang === 'Hindi' ? 'स्थानीय निवास और परिवार के सदस्यों के सत्यापन हेतु।' : lang === 'Gujarati' ? 'રહેઠાણ અને સભ્યોની ચકાસણી માટે.' : 'Residential and family member verification.',
+          status: 'available'
+        }
+      ];
+
+      const nextSteps = [
+        lang === 'Hindi' ? '3 वर्ष का आय शपथ पत्र तैयार करें: गैर-न्यायिक स्टांप पेपर पर पिछले 3 वित्तीय वर्षों की पारिवारिक सकल आय का शपथ पत्र तैयार करें।' : lang === 'Gujarati' ? '3 વર્ષનું આવક સોગંદનામું કરાવો: સ્ટેમ્પ પેપર પર છેલ્લા 3 વર્ષની કૌટુંબિક આવક દર્શાવતું સોગંદનામું કરાવો.' : 'Prepare 3-Year Income Affidavit: Draft a sworn income declaration on non-judicial stamp paper declaring family earnings for the last 3 financial years.',
+        lang === 'Hindi' ? 'तलाटी आय प्रमाण पत्र हेतु आवेदन करें: शपथ पत्र, बिजली बिल और बैंक पासबुक स्थानीय तलाटी या digitalgujarat.gov.in पर जमा करें।' : lang === 'Gujarati' ? 'તલાટી આવકના દાખલા માટે અરજી કરો: સોગંદનામું અને વીજળી બિલ digitalgujarat.gov.in અથવા તલાટી કચેરીમાં જમા કરો.' : 'Apply for Talati Income Certificate: Submit the affidavit, electricity bill, and bank statements to the local Talati or on digitalgujarat.gov.in.',
+        lang === 'Hindi' ? 'स्थानीय पंचनामा और जांच: राजस्व निरीक्षक/तलाटी द्वारा स्थानीय जांच उपरांत Form 8 आय प्रमाण पत्र जारी किया जाएगा।' : lang === 'Gujarati' ? 'પંચનામું અને દાખલો: તલાટી સ્થળ તપાસ કરી સત્તાવાર Form 8 આવકનો દાખલો આપશે.' : 'Field Inquiry & Form 8 Issuance: Revenue inspector / Talati conducts panchnama and issues the official Form 8 Income Certificate.',
+        lang === 'Hindi' ? 'नॉन-क्रीमी लेयर हेतु आवेदन करें: Form 8 और स्कूल लीविंग सर्टिफिकेट के साथ डिजिटल गुजरात या जन सेवा केंद्र पर NCL आवेदन जमा करें।' : lang === 'Gujarati' ? 'NCL માટે અરજી કરો: Form 8 અને શાળા છોડ્યાના દાખલા સાથે જન સેવા કેન્દ્ર અથવા ડિજિટલ ગુજરાત પર અરજી કરો.' : 'Apply for Non-Creamy Layer (NCL): Submit Form 8 with your school leaving caste certificate on Digital Gujarat or at the Jan Seva Kendra.'
+      ];
+
+      return { replyText: replyText[lang], docs, nextSteps };
+    }
+
+    case 'ration-card-update': {
+      const replyText: Record<SupportedLanguage, string> = {
+        Hindi: 'राशन कार्ड में सदस्य जोड़ने के लिए यदि नाम विलोपन (Deletion) प्रमाण पत्र नहीं है, तो पहले पैतृक राशन कार्ड से नाम कटवाने का प्रमाण पत्र (वराई/निकाल) तालुका खाद्य एवं आपूर्ति कार्यालय से प्राप्त करें। इसके बाद विवाह प्रमाण पत्र और आधार के साथ नए कार्ड में नाम जुड़वाएं। नीचे विस्तृत चरण और चेकलिस्ट देखें।',
+        Gujarati: 'રેશનકાર્ડમાં નામ ઉમેરવા માટે જો નામ કમી કર્યાનો દાખલો ન હોય, તો પહેલાં જૂના રેશનકાર્ડમાંથી નામ કમીનું સર્ટિફિકેટ (વરાઈ/નિકાલ) તાલુકા પુરવઠા કચેરીમાંથી મેળવવું પડશે. ત્યારબાદ નવા કાર્ડમાં નામ ઉમેરી શકાશે. નીચે વિગતો જુઓ.',
+        English: 'To add a member without a deletion certificate, you must first apply for a Name Deletion Certificate (Surrender Certificate/Varai) from the parental ration card at the Taluka Food & Civil Supplies office. With that deletion certificate, marriage certificate, and Aadhaar, you can add them to the new card. See the detailed steps below.'
+      };
+
+      const docs: PersonalizedDocumentItem[] = [
+        {
+          id: 'ration-deletion-cert',
+          name: lang === 'Hindi' ? 'पैतृक राशन कार्ड नाम विलोपन प्रमाण पत्र (वराई/निकाल)' : lang === 'Gujarati' ? 'જૂના રેશનકાર્ડમાંથી નામ કમી કર્યાનો દાખલો (વરાઈ/નિકાલ)' : 'Parental Ration Card Surrender/Deletion Certificate (Varai)',
+          details: lang === 'Hindi' ? 'पैतृक तालुका खाद्य एवं आपूर्ति कार्यालय से प्राप्त करें।' : lang === 'Gujarati' ? 'માતા-પિતાની તાલુકા પુરવઠા કચેરીમાંથી મેળવો.' : 'Obtained from parental Taluka Food & Civil Supplies Office to confirm name removal.',
+          status: 'missing',
+          isPrimary: true
+        },
+        {
+          id: 'ration-marriage-cert',
+          name: lang === 'Hindi' ? 'विवाह प्रमाण पत्र या संबंध शपथ पत्र' : lang === 'Gujarati' ? 'લગ્ન નોંધણી પ્રમાણપત્ર અથવા સોગંદનામું' : 'Marriage Certificate / Notarized Relationship Affidavit',
+          details: lang === 'Hindi' ? 'परिवार के मुखिया के साथ संबंध प्रमाणित करने हेतु।' : lang === 'Gujarati' ? 'પરિવારના વડા સાથે સંબંધ સાબિત કરવા માટે.' : 'Proving relationship with existing household head.',
+          status: 'conditional'
+        },
+        {
+          id: 'ration-member-aadhaar',
+          name: lang === 'Hindi' ? 'नए सदस्य का आधार कार्ड' : lang === 'Gujarati' ? 'નવા સભ્યનું આધાર કાર્ડ' : 'New Member\'s Aadhaar Card',
+          details: lang === 'Hindi' ? 'पहचान और बायोमेट्रिक प्रमाणीकरण हेतु।' : lang === 'Gujarati' ? 'ઓળખ અને આધાર ચકાસણી માટે.' : 'Original Aadhaar of the member being added.',
+          status: 'available',
+          isPrimary: true
+        },
+        {
+          id: 'ration-current-card',
+          name: lang === 'Hindi' ? 'मौजूदा पारिवारिक राशन कार्ड' : lang === 'Gujarati' ? 'હાલનું કૌટુંબિક રેશનકાર્ડ' : 'Existing Family Ration Card',
+          details: lang === 'Hindi' ? 'जिसमें नया सदस्य जोड़ा जाना है।' : lang === 'Gujarati' ? 'જેમાં નવો સભ્ય ઉમેરવાનો છે.' : 'Active ration card to which the member will be added.',
+          status: 'available'
+        }
+      ];
+
+      const nextSteps = [
+        lang === 'Hindi' ? 'पैतृक कार्ड से नाम विलोपन आवेदन: विवाह प्रमाण पत्र और आधार के साथ पैतृक तालुका आपूर्ति कार्यालय में नाम कटवाने का आवेदन जमा करें।' : lang === 'Gujarati' ? 'નામ કમી માટે અરજી: લગ્ન દાખલા સાથે જૂની તાલુકા કચેરીમાં નામ કમી કરવાની અરજી આપો.' : 'Apply for Name Deletion from Parental Card: Submit an application with marriage certificate at the parental Taluka Food Office to delete the member\'s name.',
+        lang === 'Hindi' ? 'विलोपन प्रमाण पत्र (वराई) प्राप्त करें: पैतृक राशन कार्ड से नाम हटने का आधिकारिक प्रमाण पत्र प्राप्त करें।' : lang === 'Gujarati' ? 'વરાઈ/નિકાલ મેળવો: રેશનકાર્ડમાંથી નામ કમી થયાનું સત્તાવાર સર્ટિફિકેટ મેળવો.' : 'Obtain Deletion Certificate (Varai/Nikal): Collect the official surrender slip confirming removal from the previous household card.',
+        lang === 'Hindi' ? 'नाम जोड़ने हेतु आवेदन (Form 3): राज्य खाद्य पोर्टल पर विलोपन प्रमाण पत्र, विवाह प्रमाण पत्र और आधार के साथ ऑनलाइन आवेदन करें।' : lang === 'Gujarati' ? 'નામ ઉમેરવા અરજી કરો (Form 3): પુરવઠા પોર્ટલ પર વરાઈ, લગ્ન દાખલો અને આધાર સાથે ઓનલાઇન ફોર્મ ભરો.' : 'Apply for Member Addition (Form 3): Submit application online on State Food Portal or at the Taluka office with deletion slip, marriage certificate, and Aadhaar.',
+        lang === 'Hindi' ? 'बायोमेट्रिक सत्यापन: परिवार के मुखिया के बायोमेट्रिक/ओटीपी सत्यापन उपरांत आपूर्ति निरीक्षक नया राशन कार्ड अपडेट करेंगे।' : lang === 'Gujarati' ? 'બાયોમેટ્રિક ચકાસણી: વડાના OTP/બાયોમેટ્રિક બાદ પુરવઠા નિરીક્ષક રેશનકાર્ડ અપડેટ કરશે.' : 'Biometric Verification & Endorsement: Head of family verifies with biometric/OTP; Food Inspector issues updated ration card endorsement.'
+      ];
+
+      return { replyText: replyText[lang], docs, nextSteps };
+    }
+
+    case 'electricity-bill-assistance':
+    default: {
+      const replyText: Record<SupportedLanguage, string> = {
+        Hindi: 'यदि आपके पास पंजीकृत स्वामित्व विलेख या किराया अनुबंध नहीं है, तो आप संपत्ति मालिक से ₹100 के स्टांप पर एनओसी (NOC), नोटरीकृत किराया हलफनामा और पिछले बिजली बिल की कॉपी के साथ नाम स्थानांतरण के लिए आवेदन कर सकते हैं। नीचे विस्तृत चेकलिस्ट देखें।',
+        Gujarati: 'જો તમારી પાસે રજિસ્ટર્ડ દસ્તાવેજ કે ભાડા કરાર ન હોય, તો તમે મકાનમાલિકના ₹100 સ્ટેમ્પ પર સંમતિપત્ર (NOC), સોગંદનામું અને જૂના વીજળી બિલ સાથે મીટર ટ્રાન્સફર માટે અરજી કરી શકો છો. નીચે ચેકલિસ્ટ જુઓ.',
+        English: 'If you do not have a registered property deed or lease agreement, you can apply for electricity name transfer using a notarized rent agreement accompanied by an owner No Objection Certificate (NOC) on stamp paper and latest bill copy (or Legal Heir certificate if inherited). I have updated your step-by-step checklist below.'
+      };
+
+      const docs: PersonalizedDocumentItem[] = [
+        {
+          id: 'elec-rent-affidavit',
+          name: lang === 'Hindi' ? 'नोटरीकृत किराया हलफनामा और मालिक एनओसी (NOC)' : lang === 'Gujarati' ? 'સોગંદનામું અને મકાનમાલિક સંમતિપત્ર (NOC)' : 'Notarized Rent Affidavit & Landlord NOC',
+          details: lang === 'Hindi' ? '₹100 के स्टांप पेपर पर मालिक की सहमति और पहचान प्रमाण के साथ।' : lang === 'Gujarati' ? '₹100 સ્ટેમ્પ પેપર પર માલિકની ઓળખ અને સંમતિ સાથે.' : '₹100 stamp rent affidavit with landlord\'s electricity bill copy and photo ID.',
+          status: 'missing',
+          isPrimary: true
+        },
+        {
+          id: 'elec-heir-cert',
+          name: lang === 'Hindi' ? 'वारिसदार प्रमाण पत्र (यदि पूर्व उपभोक्ता का देहांत हुआ हो)' : lang === 'Gujarati' ? 'વારસાઈ સર્ટિફિકેટ (જો જૂના ગ્રાહકનું અવસાન થયું હોય)' : 'Legal Heir Certificate / Mutation',
+          details: lang === 'Hindi' ? 'पैतृक संपत्ति के मीटर स्थानांतरण हेतु सभी वारिसों की सहमति।' : lang === 'Gujarati' ? 'તમામ વારસદારોની સંમતિ સાથે પેઢીનામું.' : 'Required if previous connection holder is deceased.',
+          status: 'conditional'
+        },
+        {
+          id: 'elec-prev-bill',
+          name: lang === 'Hindi' ? 'नवीनतम बिजली बिल और 11-अंकों का उपभोक्ता नंबर' : lang === 'Gujarati' ? 'છેલ્લું વીજળી બિલ અને 11-અંકનો ગ્રાહક નંબર' : 'Recent Electricity Bill & 11-digit Consumer No',
+          details: lang === 'Hindi' ? 'शून्य बकाया (No Dues) प्रमाणित करने हेतु।' : lang === 'Gujarati' ? 'બાકી રકમ ન હોવાની ચકાસણી માટે.' : 'Proving zero pending power charges on connection.',
+          status: 'available',
+          isPrimary: true
+        },
+        {
+          id: 'elec-applicant-id',
+          name: lang === 'Hindi' ? 'आवेदक का आधार कार्ड या पहचान पत्र' : lang === 'Gujarati' ? 'અરજદારનું આધાર કાર્ડ અથવા ઓળખ પુરાવો' : 'Applicant\'s Aadhaar / Voter ID',
+          details: lang === 'Hindi' ? 'स्व-सत्यापित पहचान प्रमाण पत्र।' : lang === 'Gujarati' ? 'સ્વ-પ્રમાણિત ઓળખ પુરાવો.' : 'Self-attested identity proof.',
+          status: 'available'
+        }
+      ];
+
+      const nextSteps = [
+        lang === 'Hindi' ? 'एनओसी / किराया हलफनामा तैयार कराएं: परिसर मालिक से ₹100 के स्टांप पर लिखित एनओसी लें या वारिसदार प्रमाण पत्र प्राप्त करें।' : lang === 'Gujarati' ? 'NOC / સોગંદનામું તૈયાર કરો: મકાનમાલિક પાસેથી ₹100 સ્ટેમ્પ પર સંમતિપત્ર લો અથવા વારસાઈ દાખલો મેળવો.' : 'Prepare Stamp NOC / Rent Affidavit: Obtain written NOC on ₹100 stamp paper from premises owner with owner\'s ID copy, or obtain Legal Heir certificate.',
+        lang === 'Hindi' ? 'बकाया बिल का सत्यापन: सुनिश्चित करें कि 11-अंकों के उपभोक्ता नंबर पर कोई पिछला बिजली बिल बकाया न हो।' : lang === 'Gujarati' ? 'બાકી રકમ તપાસો: ખાતરી કરો કે 11-અંકના ગ્રાહક નંબર પર કોઈ પાછલી રકમ બાકી નથી.' : 'Verify Zero Arrears: Check that all previous outstanding dues on the 11-digit consumer number are fully paid.',
+        lang === 'Hindi' ? 'वायरिंग टेस्ट रिपोर्ट प्राप्त करें: सरकारी लाइसेंस प्राप्त इलेक्ट्रिकल ठेकेदार से इंस्टॉलेशन टेस्ट रिपोर्ट प्राप्त करें।' : lang === 'Gujarati' ? 'વાયરિંગ ટેસ્ટ રિપોર્ટ મેળવો: લાયસન્સ ધરાવતા ઇલેક્ટ્રિકલ કોન્ટ્રાક્ટર પાસેથી ટેસ્ટ રિપોર્ટ મેળવો.' : 'Obtain Contractor Test Report: Get a wiring installation test report signed by a licensed government electrical contractor.',
+        lang === 'Hindi' ? 'A-1 फॉर्म जमा करें: डिस्कॉम पोर्टल (UGVCL/DGVCL/MGVCL/PGVCL) या उप-संभाग कार्यालय में क्षतिपूर्ति बांड (Indemnity Bond) और शुल्क के साथ आवेदन करें।' : lang === 'Gujarati' ? 'A-1 ફોર્મ જમા કરો: વીજ કંપનીની પેટા કચેરીમાં A-1 ફોર્મ, બોન્ડ અને ટ્રાન્સફર ફી સાથે અરજી જમા કરો.' : 'Submit A-1 Form to DISCOM: Apply online on DISCOM portal (UGVCL/DGVCL/MGVCL/PGVCL) or visit sub-division office with A-1 form, indemnity bond, and transfer fee.'
+      ];
+
+      return { replyText: replyText[lang], docs, nextSteps };
+    }
+  }
 }

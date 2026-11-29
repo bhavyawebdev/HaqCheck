@@ -55,7 +55,17 @@ _Ready, listening, processing, speaking, and permission-denied are states of the
 
 ---
 
-## 4. Voice Capabilities & Browser Limitations
+## 4. Multi-Service Guidance & Section Switching
+
+Each government service in HaqCheck (Aadhaar Address Update, Birth Certificate Registration, OBC Non-Creamy Layer, Ration Card Addition, Electricity Bill Transfer) maintains its own verified legal eligibility rules, document checklist, and step-by-step application procedures:
+
+- **Seamless Voice Switching**: Citizens can switch services anytime by speaking naturally (e.g. *"How do I update my Aadhaar card?"*, *"Tell me about ration card"*, or *"जन्म प्रमाण पत्र कैसे बनवाएं"*). The assistant automatically switches context to the requested service and immediately prompts for that service's specific requirements.
+- **Section Dropdown / Direct Selection**: Citizens can also explicitly select or change the active civic service at any time using the **"Choose a service"** dropdown on the assistant workspace (`/assistant?service=<service-id>`) or by navigating from the **Service Catalog** (`/services`).
+- **Service-Isolated Checklists**: Switching sections immediately updates the document checklist and application steps to match the selected service, ensuring documents from one service are never confused with another.
+
+---
+
+## 5. Voice Capabilities & Browser Limitations
 
 - **Speech Recognition (`webkitSpeechRecognition` / `SpeechRecognition`)**:
   - Web Speech API is supported natively in modern Chromium browsers (Google Chrome, Microsoft Edge, Brave) and Safari.
