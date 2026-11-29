@@ -39,3 +39,6 @@ A user starts recording explicitly. Five seconds of browser-detected silence clo
 The submission target remains the existing local HaqCheck response handler. No AI backend or credentials are configured. Real speech detection depends on browser support and speech-service event timing.
 
 Validation: `node --test tests/voiceSession.test.mjs` passes eight deterministic lifecycle tests. `npm run build` passes. Browser checks confirmed the centered mic, inline document checklist, and no horizontal overflow at 390px. Live microphone capture was not exercised.
+
+## Current entry points (29 November 2026)
+The live app uses `src/App.tsx`, `src/product.tsx`, and `src/index.css`. Legacy prototype pages/components are retained but no longer imported. Routes are `/`, `/services`, `/guidance?service=<id>`, and `/assistant?service=<id>`. See `REDESIGN-REVIEW.md` for the latest validation and backup location.

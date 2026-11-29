@@ -50,3 +50,5 @@ coverage/
 .eslintcache
 .stylelintcache
 *.tsbuildinfo
+backups
+REDESIGN-REVIEW.md
